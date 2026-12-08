@@ -36,9 +36,22 @@ Measured on 7–8 December 2026 with `bench/`. The routing table in `roteamento.
 On the 11 tasks (all but `migration`, whose review hangs): Sonnet 8.0, Opus 8.0, Codex sol 7.9, Codex terra 7.3,
 Grok high 7.0 ¹, Gemini hydrogen medium 7.0, Neon 6.7.
 
-¹ Part of the Grok high runs received the prompt with broken accents: the Grok CLI 2.x is launched through a `.cmd`, and
-a prompt passed as a command-line argument went through `cmd.exe`. The prompt now goes by `--prompt-file` (UTF-8);
-see the re-measurement below.
+¹ Part of the Grok high runs received the prompt with broken accents (the Grok CLI 2.x is launched through a `.cmd`, and
+the prompt went as a command-line argument through `cmd.exe`), and the deadline did not stop the real process, so some
+ran past 900 s. Both are fixed; the re-measurement below scored lower, not higher.
+
+### Grok high re-measurement (8 Dec 2026)
+Same 11 tasks, prompt by `--prompt-file` (UTF-8), the 900 s deadline killing the whole process tree, same blind Opus
+review:
+
+| Run | 6 tasks | 11 tasks | Approved (11) | Seconds/task | Past the deadline |
+|---|---|---|---|---|---|
+| Before the fixes | 6.3 | 7.0 | 6/11 | 728 | runs not cut |
+| Re-measured | 4.5 | 6.0 | 5/11 | 634 | 3 of 11 cut at 900 s |
+
+The broken accents were not what held Grok back: with a clean prompt and a real deadline it still misses the hard
+tasks (`paginacao` and `resil-anexos` scored 0, cut at the deadline). Its place in the routing does not change: simple
+tasks at low effort, last resort for the others.
 
 ## Conclusions
 1. **More effort did not buy quality on these tasks.** Sol low = medium = high (7.8–8.0) at half the 5-hour window of
