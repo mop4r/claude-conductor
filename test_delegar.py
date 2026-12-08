@@ -196,11 +196,18 @@ class Pasta(unittest.TestCase):
 
 
 def _vivo(pid):
-    """O processo ainda existe (Windows: tasklist; POSIX: sinal 0)."""
+    """O processo ainda existe (Windows: OpenProcess + código de saída; POSIX: sinal 0)."""
     if os.name == "nt":
-        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=30,
-                           check=False)
-        return str(pid) in r.stdout
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            codigo = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value == 259   # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
     try:
         os.kill(pid, 0)
     except OSError:

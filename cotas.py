@@ -14,7 +14,6 @@ Fontes (só leitura, sem imprimir segredo):
 Ritmo: folga_semana = (% restante da semana) - (% da semana que ainda falta passar). Positiva = dá para gastar mais
 que a média; negativa = está gastando rápido demais e o plano acaba antes da renovação."""
 import json
-import os
 import shutil
 import subprocess
 import sys

@@ -43,7 +43,7 @@ def main(argv):
         c5 = _media([d[0] for d in deltas if d])
         c7 = _media([d[1] for d in deltas if d])
         seg = _media([por_id[i]["seg"] for i in ids])
-        pior = min(zip(notas, ids))
+        pior = min(zip(notas, ids, strict=True))
         tab.append((_media(notas), b, aprov, seg, c5, c7, pior))
     for nota, b, aprov, seg, c5, c7, pior in sorted(tab, reverse=True):
         print(f"{b:<28} {len(ids):>2} {nota:>5.1f} {aprov:>3}/{len(ids):<2} {_f(seg, 0):>6} {_f(c5, 2):>9} "

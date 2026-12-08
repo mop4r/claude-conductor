@@ -8,7 +8,6 @@ por checadores automáticos e revisada às cegas (Opus e, para comparar, Codex).
 As tarefas vêm da avaliação da skill qualidade-ao-codar (imitam classes de bug real). Cada execução roda numa cópia do
 projeto de mentira em runs/<braço>-<id>/, com as skills qualidade-ao-codar e seguranca-ao-codar em .claude/skills.
 Nada de segredo passa por aqui: os CLIs usam o login de cada um."""
-import contextlib
 import importlib.util
 import json
 import os
@@ -16,7 +15,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -150,34 +148,16 @@ def alertas(arquivos):
         if not arquivos:
             break
         r = subprocess.run([sys.executable, "-I", str(chk), *map(str, arquivos)], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=120)
+                           encoding="utf-8", errors="replace", timeout=120, check=False)
         out += [l.split(": ")[1] for l in r.stdout.splitlines() if l.count(": ") >= 2]
     return out
-
-
-def _objetos_json(texto):
-    """Todos os objetos JSON do texto, em uma linha (Codex, Claude stream) ou em várias (Grok, agy)."""
-    dec = json.JSONDecoder()
-    i, n = 0, len(texto)
-    while i < n:
-        i = texto.find("{", i)
-        if i < 0:
-            return
-        try:
-            obj, fim = dec.raw_decode(texto, i)
-        except ValueError:
-            i += 1
-            continue
-        if isinstance(obj, dict):
-            yield obj
-        i = fim
 
 
 def _uso(braco, texto):
     """Tokens que a IA informou (cada CLI tem o seu formato) e o custo equivalente em US$ quando o CLI informa
     (Claude e Grok). Só objetos de topo: o Codex repete o uso por turno (turn.completed), os outros no fim."""
     uso = {"entrada": 0, "saida": 0, "cache": 0, "custo_usd": 0.0}
-    for ev in _objetos_json(texto):
+    for ev in clis.objetos_json(texto):
         if ev.get("type") not in (None, "turn.completed", "result") and not isinstance(ev.get("type"), int):
             continue
         uso["custo_usd"] += float(ev.get("total_cost_usd") or 0)
@@ -217,7 +197,7 @@ def cota_gemini():
     """% RESTANTE das janelas do agy (agy usage): {"gemini_5h", "gemini_7d", "claude_5h", "claude_7d"}. None se falhar."""
     try:
         r = subprocess.run([_exe("agy"), "usage"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=60)
+                           timeout=60, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     out = {}
