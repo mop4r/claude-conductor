@@ -1,0 +1,5 @@
+bench/runs/
+bench/out/
+__pycache__/
+registro/
+.orquestrador/

@@ -1,0 +1,284 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clis  # noqa: E402
+import delegar  # noqa: E402
+
+ROT = {"limite_5h": 80, "folga_minima": -15, "prazo_s": {"medio": 60},
+       "tipos": {"medio": [[{"ia": "codex", "modelo": "c1", "esforco": "medium"},
+                            {"ia": "gemini", "modelo": "g1", "esforco": None}],
+                           [{"ia": "grok", "modelo": "k1", "esforco": "high"}]],
+                 "revisao": [[{"ia": "gemini", "modelo": "g1", "esforco": None}]]}}
+
+
+def cota(ia, u5=None, u7=None, folga=None):
+    return {"ia": ia, "usado_5h": u5, "usado_7d": u7, "folga_semana": folga}
+
+
+COTAS_BOAS = [cota("codex", 10, 20, 5), cota("gemini", 10, 20, 30), cota("grok", None, 40, 10)]
+
+
+class Escolher(unittest.TestCase):
+    def test_dentro_do_grupo_vai_quem_tem_mais_folga(self):
+        ordem, _ = delegar.escolher("medio", ROT, COTAS_BOAS)
+        self.assertEqual([c["ia"] for c in ordem], ["gemini", "codex", "grok"])
+
+    def test_janela_de_5h_no_limite_tira_a_ia(self):
+        ordem, fora = delegar.escolher("medio", ROT, [cota("codex", 80, 20, 5), cota("gemini", 10, 20, 0),
+                                                      cota("grok", None, 40, 10)])
+        self.assertEqual([c["ia"] for c in ordem], ["gemini", "grok"])
+        self.assertIn("5 h", fora[0]["motivo"])
+
+    def test_semana_cheia_tira_a_ia(self):
+        ordem, _ = delegar.escolher("medio", ROT, [cota("codex", 1, 97, 0), cota("gemini", 1, 10, 0),
+                                                   cota("grok", None, 10, 0)])
+        self.assertNotIn("codex", [c["ia"] for c in ordem])
+
+    def test_folga_negativa_vai_para_o_fim_como_ultimo_recurso(self):
+        ordem, _ = delegar.escolher("medio", ROT, [cota("codex", 1, 50, -30), cota("gemini", 1, 10, 5),
+                                                   cota("grok", None, 10, 0)])
+        self.assertEqual([c["ia"] for c in ordem], ["gemini", "grok", "codex"])
+
+    def test_sem_leitura_de_cota_ainda_e_candidata(self):
+        ordem, _ = delegar.escolher("medio", ROT, [])
+        self.assertEqual(len(ordem), 3)
+
+
+class CLIFalso:
+    """Imita os CLIs: cada chamada consome um roteiro (escreve arquivo? código, saída)."""
+
+    def __init__(self, roteiro):
+        self.roteiro = list(roteiro)
+        self.chamadas = []
+
+    def __call__(self, cmd, modo, prompt, cwd, prazo, env):
+        self.chamadas.append({"cmd": cmd, "prompt": prompt, "env": env})
+        escreve, codigo, saida = self.roteiro.pop(0)
+        if escreve:
+            (Path(cwd) / escreve).write_text("feito\n", encoding="utf-8")
+        return codigo, saida, 1.0
+
+
+def resposta_ok(texto="pronto: fiz X"):
+    return json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": texto}})
+
+
+class Delegar(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pasta = Path(self.tmp.name) / "proj"
+        self.pasta.mkdir()
+        (self.pasta / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self.reg_antigo = delegar.REGISTRO
+        delegar.REGISTRO = Path(self.tmp.name) / "registro"
+        delegar.REGISTRO.mkdir()
+
+    def tearDown(self):
+        delegar.REGISTRO = self.reg_antigo
+        self.tmp.cleanup()
+
+    def rodar(self, roteiro, tipo="medio", **kw):
+        cli = CLIFalso(roteiro)
+        amb = delegar.Ambiente(rot=ROT, estado_cotas=COTAS_BOAS, rodar=cli, agora=lambda: 1796700000.0,
+                               instalado=kw.pop("instalado", lambda _ia: True))
+        res = delegar.delegar(self.pasta, "faça X", tipo, amb=amb, **kw)
+        return res, cli
+
+    def test_cli_que_quebra_nao_deixa_pedido_nem_trava(self):
+        def quebra(*_a):
+            raise OSError("CLI não instalado")
+        amb = delegar.Ambiente(rot=ROT, estado_cotas=COTAS_BOAS, rodar=quebra, agora=lambda: 1796700000.0,
+                               instalado=lambda _ia: True)
+        with self.assertRaises(OSError):
+            delegar.delegar(self.pasta, "faça X", "medio", amb=amb)
+        self.assertFalse(any((self.pasta / ".orquestrador").glob("pedido-*")))
+        self.assertFalse((self.pasta / ".orquestrador" / "trava").exists())
+
+    def test_sucesso_lista_os_arquivos_e_poe_a_marca_no_prompt(self):
+        res, cli = self.rodar([("b.py", 0, resposta_ok())])
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["arquivos"], ["b.py"])
+        self.assertTrue(cli.chamadas[0]["prompt"].startswith(clis.MARCA))
+        self.assertEqual(cli.chamadas[0]["env"], {"ORQUESTRADOR": "1"})
+        self.assertFalse(any((self.pasta / ".orquestrador").glob("pedido-*")), "pedido apagado no fim")
+        self.assertFalse((self.pasta / ".orquestrador" / "trava").exists(), "trava solta no fim")
+
+    def test_falha_de_cota_sem_mudanca_tenta_a_proxima_ia(self):
+        res, cli = self.rodar([(None, 1, "Error: usage limit reached"), ("b.py", 0, resposta_ok())])
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual([t["status"] for t in res["tentativas"]], ["cota_ou_conta", "ok"])
+        self.assertEqual(len(cli.chamadas), 2)
+
+    def test_falha_depois_de_mexer_nao_passa_para_outra_ia(self):
+        res, cli = self.rodar([("b.py", 1, "Error: usage limit reached"), ("c.py", 0, resposta_ok())])
+        self.assertEqual(len(cli.chamadas), 1)
+        self.assertEqual(res["status"], "falhou")
+        self.assertEqual(res["arquivos"], ["b.py"])
+
+    def test_todas_sem_cota(self):
+        res, _ = self.rodar([(None, 1, "429 Too Many Requests")] * 3)
+        self.assertEqual(res["status"], "sem_ia")
+
+    def test_revisao_que_mexe_em_arquivo_e_recusada(self):
+        res, cli = self.rodar([("b.py", 0, resposta_ok())], tipo="revisao")
+        self.assertEqual(res["status"], "mexeu_em_leitura")
+        self.assertIn("read_file(*)", json.dumps(cli.chamadas[0]["cmd"]))
+
+    def test_teste_vermelho_marca_a_entrega(self):
+        cmd = f'"{sys.executable}" -c "import sys; sys.exit(3)"'
+        res, _ = self.rodar([("b.py", 0, resposta_ok())], teste=cmd)
+        self.assertEqual(res["status"], "teste_falhou")
+        self.assertEqual(res["teste"]["codigo"], 3)
+
+    def test_teste_verde_mantem_ok(self):
+        cmd = f'"{sys.executable}" -c "pass"'
+        res, _ = self.rodar([("b.py", 0, resposta_ok())], teste=cmd)
+        self.assertEqual(res["status"], "ok")
+
+    def test_trava_impede_duas_delegacoes_na_mesma_pasta(self):
+        with delegar.Trava(self.pasta, 60):
+            with self.assertRaises(delegar.ErroDeUso):
+                self.rodar([("b.py", 0, resposta_ok())])
+
+    def test_ia_sem_cli_instalado_sai_da_fila(self):
+        res, cli = self.rodar([("b.py", 0, resposta_ok())], instalado=lambda ia: ia != "gemini")
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["ia"], "codex")
+        self.assertIn({"ia": "gemini", "modelo": "g1", "esforco": None, "grupo": 0, "folga": 30,
+                       "motivo": "CLI não instalado"}, res["fora"])
+        self.assertEqual(len(cli.chamadas), 1)
+
+    def test_nenhum_cli_instalado(self):
+        res, cli = self.rodar([], instalado=lambda _ia: False)
+        self.assertEqual((res["status"], cli.chamadas), ("sem_ia", []))
+
+    def test_acento_perdido_vira_alerta(self):
+        (self.pasta / "pt.html").write_text("<p>c?digo, decis?es, n?o h? e configura??o</p>", encoding="utf-8")
+        (self.pasta / "ok.md").write_text("código certo; e o ? sozinho não conta", encoding="utf-8")
+        (self.pasta / "fffd.txt").write_bytes("texto com � no meio".encode("utf-8"))
+        alertas = delegar._checar(self.pasta, ["pt.html", "ok.md", "fffd.txt"])
+        self.assertEqual(sorted(a.split(":")[0] for a in alertas if "acento" in a), ["fffd.txt", "pt.html"])
+
+    def test_resposta_vazia_nao_e_sucesso(self):
+        res, _ = self.rodar([("b.py", 0, "")])
+        self.assertEqual(res["status"], "falhou")
+
+
+class Pasta(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws = Path(self.tmp.name) / "ws"
+        (self.ws / "proj").mkdir(parents=True)
+        antigo = delegar.WS
+        delegar.WS = self.ws
+        self.addCleanup(setattr, delegar, "WS", antigo)
+
+    def test_dentro_da_workspace_vale_e_fora_e_recusada(self):
+        self.assertEqual(delegar.validar_pasta(self.ws / "proj"), (self.ws / "proj").resolve())
+        fora = Path(self.tmp.name) / "fora"
+        fora.mkdir()
+        with self.assertRaises(delegar.ErroDeUso):
+            delegar.validar_pasta(fora)
+
+    def test_pasta_de_segredos_e_recusada(self):
+        for nome in ("credenciais", "Credentials", ".ssh"):
+            cred = self.ws / "proj" / nome
+            cred.mkdir()
+            with self.subTest(nome), self.assertRaises(delegar.ErroDeUso):
+                delegar.validar_pasta(cred)
+
+
+def _vivo(pid):
+    """O processo ainda existe (Windows: tasklist; POSIX: sinal 0)."""
+    if os.name == "nt":
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=30,
+                           check=False)
+        return str(pid) in r.stdout
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+class RodarDeVerdade(unittest.TestCase):
+    """clis.rodar com processo real: a saída do filho tem que voltar capturada, nunca no stdout de quem chama."""
+
+    def test_captura_stdout_stderr_e_prompt_por_stdin(self):
+        with tempfile.TemporaryDirectory() as t:
+            codigo = "import sys; d = sys.stdin.read(); print('OUT:' + d); print('ERR', file=sys.stderr)"
+            cod, saida, _ = clis.rodar([sys.executable, "-c", codigo], "stdin", "olá", t, 60)
+        self.assertEqual(cod, 0)
+        self.assertIn("OUT:olá", saida)
+        self.assertIn("ERR", saida)
+
+    def test_prompt_por_argumento_e_variavel_extra(self):
+        with tempfile.TemporaryDirectory() as t:
+            codigo = "import os, sys; print(sys.argv[1], os.environ['ORQUESTRADOR'])"
+            cod, saida, _ = clis.rodar([sys.executable, "-c", codigo], "arg", "pedido", t, 60, {"ORQUESTRADOR": "1"})
+        self.assertEqual((cod, saida.split()[:2]), (0, ["pedido", "1"]))
+
+    def test_prompt_por_arquivo_chega_inteiro_com_acento_e_o_arquivo_some(self):
+        # o grok.cmd passa pelo cmd.exe: argumento perde acento e tem teto de 8191 caracteres
+        pedido = "faça a correção já ✓ " + "x" * 9000
+        with tempfile.TemporaryDirectory() as t:
+            codigo = ("import sys; sys.stdout.reconfigure(encoding='utf-8'); "
+                      "c = open(sys.argv[1], encoding='utf-8').read(); print(sys.argv[1]); print(len(c), c[:20])")
+            cod, saida, _ = clis.rodar([sys.executable, "-c", codigo], "arquivo", pedido, t, 60)
+            self.assertEqual(os.listdir(t), [], "o arquivo do pedido nunca fica na pasta de trabalho")
+        caminho, resto = saida.strip().splitlines()[:2]
+        self.assertEqual((cod, resto), (0, f"{len(pedido)} faça a correção já ✓"))
+        self.assertFalse(os.path.exists(caminho), "o arquivo do pedido e apagado no fim")
+
+    def test_prazo_encerra_tambem_o_neto(self):
+        # o programa real costuma ser um neto atrás de um lançador (.cmd, npx): ele também tem que morrer (R383)
+        with tempfile.TemporaryDirectory() as t:
+            pid = Path(t) / "neto.pid"
+            # sleep proposital: é o neto que demora, e o teste prova que o prazo o encerra junto
+            neto =f"import os, time; open({str(pid)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            pai = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {neto!r}])"
+            cod, _saida, seg = clis.rodar([sys.executable, "-c", pai], "nenhum", "", t, 3)
+            self.assertEqual(cod, -9)
+            self.assertLess(seg, 40)
+            self.assertTrue(pid.is_file(), "o neto chegou a rodar")
+            self.assertFalse(_vivo(int(pid.read_text())), "o neto foi encerrado junto")
+
+    def test_grok_recebe_o_pedido_por_arquivo(self):
+        cmd, modo = clis.comando("grok", "grok-4.7", "low", Path("."))
+        self.assertEqual((cmd[-1], modo), ("--prompt-file", "arquivo"))
+
+    def test_prazo_estourado_encerra_e_devolve_menos_9(self):
+        with tempfile.TemporaryDirectory() as t:
+            # sleep proposital: é o filho que demora, e o teste prova que o prazo o encerra
+            cod, _saida, seg = clis.rodar([sys.executable, "-c", "import time; time.sleep(60)"], "arg", "x", t, 2)
+        self.assertEqual(cod, -9)
+        self.assertLess(seg, 40)
+
+
+class LerResposta(unittest.TestCase):
+    def test_codex_agy_e_grok(self):
+        codex = resposta_ok("A") + "\n" + json.dumps({"type": "turn.completed", "usage": {"input_tokens": 5,
+                                                                                         "output_tokens": 2}})
+        self.assertEqual(clis.ler_resposta(codex)[0], "A")
+        self.assertEqual(clis.ler_resposta(codex)[1]["saida"], 2)
+        agy = json.dumps({"status": "SUCCESS", "response": "B", "usage": {"input_tokens": 1}})
+        self.assertEqual(clis.ler_resposta(agy)[0], "B")
+        grok = json.dumps({"text": "C", "usage": {"output_tokens": 3}, "total_cost_usd": 0.5}, indent=2)
+        texto, uso = clis.ler_resposta(grok)
+        self.assertEqual((texto, uso["custo_usd"]), ("C", 0.5))
+
+    def test_falha_de_conta(self):
+        self.assertTrue(clis.falha_de_conta(1, "Error: Not signed in", ""))
+        self.assertFalse(clis.falha_de_conta(0, "fala de rate limit no código", "pronto"))
+        self.assertFalse(clis.falha_de_conta(1, "SyntaxError", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://mop4r.github.io/orquestrador/sitemap.xml
