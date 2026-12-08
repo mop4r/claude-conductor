@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -211,6 +212,21 @@ def _vivo(pid):
         os.kill(pid, 0)
     except OSError:
         return False
+    try:                                                   # Linux: morto e ainda não recolhido (zumbi) já é morto
+        with open(f"/proc/{pid}/stat", encoding="ascii") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def _morre_em(pid, prazo_s=5.0):
+    """Espera o processo sumir, com prazo (o sistema leva um instante para recolher o morto)."""
+    fim = time.monotonic() + prazo_s
+    while _vivo(pid):
+        if time.monotonic() > fim:
+            return False
+        # sleep proposital: espera a condição com prazo, não um tempo fixo
+        time.sleep(0.1)
     return True
 
 
@@ -254,7 +270,7 @@ class RodarDeVerdade(unittest.TestCase):
             self.assertEqual(cod, -9)
             self.assertLess(seg, 40)
             self.assertTrue(pid.is_file(), "o neto chegou a rodar")
-            self.assertFalse(_vivo(int(pid.read_text())), "o neto foi encerrado junto")
+            self.assertTrue(_morre_em(int(pid.read_text())), "o neto foi encerrado junto")
 
     def test_grok_recebe_o_pedido_por_arquivo(self):
         cmd, modo = clis.comando("grok", "grok-4.7", "low", Path("."))
