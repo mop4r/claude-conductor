@@ -1,12 +1,12 @@
-<p align="center"><img src="assets/banner.svg" alt="orquestrador: o Claude Code planeja e revisa, Codex, Gemini e Grok escrevem o código" width="820"></p>
+<p align="center"><img src="assets/banner.svg" alt="claude-conductor: o Claude Code planeja e revisa, Codex, Gemini e Grok escrevem o código" width="820"></p>
 
-<h1 align="center">orquestrador</h1>
+<h1 align="center">claude-conductor</h1>
 
 <p align="center"><b>O Claude Code planeja e revisa. Codex, Gemini e Grok escrevem o código.</b><br>
 Use as assinaturas de IA que você já paga, pela qualidade medida e pela cota, e deixe o Claude para as decisões.</p>
 
 <p align="center">
-<a href="https://mop4r.github.io/orquestrador/pt-br/">Site</a> ·
+<a href="https://mop4r.github.io/claude-conductor/pt-br/">Site</a> ·
 <a href="README.md">English</a> ·
 <a href="HOW-IT-WORKS.md">Como funciona</a> ·
 <a href="BENCHMARK.md">Benchmark</a> ·
@@ -16,7 +16,7 @@ Use as assinaturas de IA que você já paga, pela qualidade medida e pela cota, 
 ---
 
 O Claude Code é o melhor revisor que você tem e o plano mais caro de gastar. Enquanto isso, as assinaturas do Codex,
-do Gemini e do Grok ficam pela metade. O orquestrador é uma skill do Claude Code mais uma ferramenta pequena em Python:
+do Gemini e do Grok ficam pela metade. O claude-conductor é uma skill do Claude Code mais uma ferramenta pequena em Python:
 o Claude escreve o pedido, o `delegar.py` manda para a IA certa pelo CLI dela, e o Claude lê o diff. No nosso
 benchmark, o Opus implementando uma tarefa gastou cerca de **US$ 0,79** do uso do Claude; delegar e revisar o diff
 gastou cerca de **US$ 0,07**, com a mesma qualidade vinda do Codex `gpt-6.2-sol` em esforço baixo.
@@ -44,17 +44,17 @@ Você precisa do [Claude Code](https://claude.com/claude-code), do Python 3.11+ 
 **Windows** (PowerShell):
 
 ```powershell
-git clone https://github.com/mop4r/orquestrador "$HOME\.claude\skills\orquestrador"
+git clone https://github.com/mop4r/claude-conductor "$HOME\.claude\skills\claude-conductor"
 ```
 
 **macOS e Linux:**
 
 ```sh
-git clone https://github.com/mop4r/orquestrador ~/.claude/skills/orquestrador
+git clone https://github.com/mop4r/claude-conductor ~/.claude/skills/claude-conductor
 ```
 
 Abra uma sessão nova do Claude Code: a skill carrega sozinha. Confira o que ela enxerga com
-`python -I ~/.claude/skills/orquestrador/cotas.py`.
+`python -I ~/.claude/skills/claude-conductor/cotas.py`.
 
 Opcional, recomendado:
 - O [TagTeam](https://github.com/mop4r/tagteam) fornece a leitura da cota do Claude Code e do Codex e, a partir da
@@ -67,7 +67,7 @@ Opcional, recomendado:
 Quase nunca à mão: com a skill carregada, o Claude delega sozinho. Você o verá escrever um pedido e rodar:
 
 ```sh
-python -I ~/.claude/skills/orquestrador/delegar.py --pasta <worktree> --pedido <pedido.md> --tipo medio --teste "npm test"
+python -I ~/.claude/skills/claude-conductor/delegar.py --pasta <worktree> --pedido <pedido.md> --tipo medio --teste "npm test"
 ```
 
 | `--tipo` | Para | 1ª escolha |
@@ -100,6 +100,10 @@ Não. CLI não instalado é pulado, e plano sem cota fica de fora até renovar.
 Elas precisam editar arquivos sem ninguém clicar em "permitir"; por isso: sempre um worktree separado, nunca a pasta
 principal, e o Claude revisa todo diff antes do commit. Veja [SECURITY.md](SECURITY.md).
 
+**Por que o nome em inglês, com o código em português?**
+O projeto nasceu como *orquestrador*, e o nome ficou nas partes internas: a marca `[orquestrador]`, a pasta
+`.orquestrador/`, os tipos de tarefa e os campos do JSON.
+
 **Como medir de novo quando sair um modelo novo?**
 O `bench/` roda as mesmas tarefas para qualquer braço `cli@modelo@esforço` e para antes de um plano acabar. Veja o
 [BENCHMARK.md](BENCHMARK.md#re-measuring).
@@ -114,4 +118,4 @@ Os testes nunca chamam um CLI de verdade nem leem um plano de verdade. Veja o [C
 
 ## Licença
 
-[MIT](LICENSE). O orquestrador é um projeto independente, sem vínculo com Anthropic, OpenAI, Google ou xAI.
+[MIT](LICENSE). O claude-conductor é um projeto independente, sem vínculo com Anthropic, OpenAI, Google ou xAI.

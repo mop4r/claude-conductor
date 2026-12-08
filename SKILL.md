@@ -1,9 +1,9 @@
 ---
-name: orquestrador
-description: Required before writing, changing, testing or researching code yourself in any repository - delegate the work to Codex, Gemini (agy) or Grok through their CLIs with delegar.py, then review the diff yourself. Use whenever a task, plan increment, bug fix, test, refactor, search across files, log collection or code review could be done by another AI, to save Claude tokens while keeping quality. Also use when the user mentions the orchestrator, orquestrador, delegar, subscription quotas (Codex, Gemini, Grok, Claude), usage limits, or which AI/model/effort to use.
+name: claude-conductor
+description: Required before writing, changing, testing or researching code yourself in any repository - delegate the work to Codex, Gemini (agy) or Grok through their CLIs with delegar.py, then review the diff yourself. Use whenever a task, plan increment, bug fix, test, refactor, search across files, log collection or code review could be done by another AI, to save Claude tokens while keeping quality. Also use when the user mentions the orchestrator, claude-conductor, orquestrador, delegar, subscription quotas (Codex, Gemini, Grok, Claude), usage limits, or which AI/model/effort to use.
 ---
 
-# orquestrador: Claude plans and reviews, Codex / Gemini / Grok write the code
+# claude-conductor: Claude plans and reviews, Codex / Gemini / Grok write the code
 
 ## Why
 Claude Code is the most expensive plan to spend. Measured in December 2026 (see `BENCHMARK.md`): Opus implementing a

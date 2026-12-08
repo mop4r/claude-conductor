@@ -1,12 +1,12 @@
-<p align="center"><img src="assets/banner.svg" alt="orquestrador: Claude Code plans and reviews, Codex, Gemini and Grok write the code" width="820"></p>
+<p align="center"><img src="assets/banner.svg" alt="claude-conductor: Claude Code plans and reviews, Codex, Gemini and Grok write the code" width="820"></p>
 
-<h1 align="center">orquestrador</h1>
+<h1 align="center">claude-conductor</h1>
 
 <p align="center"><b>Claude Code plans and reviews. Codex, Gemini and Grok write the code.</b><br>
 Spend the AI subscriptions you already pay for, by measured quality and by quota, and keep Claude for the decisions.</p>
 
 <p align="center">
-<a href="https://mop4r.github.io/orquestrador/">Website</a> ·
+<a href="https://mop4r.github.io/claude-conductor/">Website</a> ·
 <a href="README.pt-BR.md">Português</a> ·
 <a href="HOW-IT-WORKS.md">How it works</a> ·
 <a href="BENCHMARK.md">Benchmark</a> ·
@@ -16,7 +16,7 @@ Spend the AI subscriptions you already pay for, by measured quality and by quota
 ---
 
 Claude Code is the best reviewer you have and the most expensive plan to spend. Meanwhile the Codex, Gemini and Grok
-subscriptions sit half used. orquestrador is a Claude Code skill plus a small Python tool: Claude writes the request,
+subscriptions sit half used. claude-conductor is a Claude Code skill plus a small Python tool: Claude writes the request,
 `delegar.py` sends it to the right AI through that AI's own CLI, and Claude reads the diff. In our benchmark, Opus
 implementing a task spent about **US$ 0.79** of Claude usage; delegating it and reviewing the diff spent about
 **US$ 0.07**, with the same quality from Codex `gpt-6.2-sol` at low effort.
@@ -44,17 +44,17 @@ You need [Claude Code](https://claude.com/claude-code), Python 3.11+ and at leas
 **Windows** (PowerShell):
 
 ```powershell
-git clone https://github.com/mop4r/orquestrador "$HOME\.claude\skills\orquestrador"
+git clone https://github.com/mop4r/claude-conductor "$HOME\.claude\skills\claude-conductor"
 ```
 
 **macOS and Linux:**
 
 ```sh
-git clone https://github.com/mop4r/orquestrador ~/.claude/skills/orquestrador
+git clone https://github.com/mop4r/claude-conductor ~/.claude/skills/claude-conductor
 ```
 
 Start a new Claude Code session: the skill loads by itself. Check what it sees with
-`python -I ~/.claude/skills/orquestrador/cotas.py`.
+`python -I ~/.claude/skills/claude-conductor/cotas.py`.
 
 Optional, recommended:
 - [TagTeam](https://github.com/mop4r/tagteam) gives the Claude Code and Codex quota readings, and from 0.7.5 keeps the
@@ -67,7 +67,7 @@ Optional, recommended:
 You mostly don't: once the skill is loaded, Claude delegates on its own. You will see it write a request and run:
 
 ```sh
-python -I ~/.claude/skills/orquestrador/delegar.py --pasta <worktree> --pedido <request.md> --tipo medio --teste "npm test"
+python -I ~/.claude/skills/claude-conductor/delegar.py --pasta <worktree> --pedido <request.md> --tipo medio --teste "npm test"
 ```
 
 | `--tipo` | For | First choice |
@@ -110,7 +110,7 @@ They need to edit files without anyone clicking "allow", so: always a separate w
 Claude reviews every diff before a commit. See [SECURITY.md](SECURITY.md).
 
 **Why are names and messages in Portuguese?**
-The project started in Portuguese. The task types (`pesado`, `medio`, `simples`, `revisao`) and the JSON fields kept
+The project started in Portuguese, as *orquestrador*: the `[orquestrador]` tag, the `.orquestrador/` folder, the task types (`pesado`, `medio`, `simples`, `revisao`) and the JSON fields kept
 their names; the documentation is in English and Portuguese.
 
 **How do I re-measure when a new model comes out?**
@@ -127,4 +127,4 @@ The tests never call a real CLI or read a real plan. See [CONTRIBUTING.md](CONTR
 
 ## License
 
-[MIT](LICENSE). orquestrador is an independent project and is not affiliated with Anthropic, OpenAI, Google or xAI.
+[MIT](LICENSE). claude-conductor is an independent project and is not affiliated with Anthropic, OpenAI, Google or xAI.

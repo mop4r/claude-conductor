@@ -1,13 +1,13 @@
-# orquestrador
+# claude-conductor
 
 > Claude Code plans and reviews; Codex, Gemini and Grok implement through their own CLIs. Routing uses benchmark results and available quota. Open source, MIT.
 
-- Repository: https://github.com/mop4r/orquestrador
-- Website: https://mop4r.github.io/orquestrador/
-- Portuguese: https://mop4r.github.io/orquestrador/pt-br/
-- Benchmark: https://github.com/mop4r/orquestrador/blob/main/BENCHMARK.md
-- How it works: https://github.com/mop4r/orquestrador/blob/main/HOW-IT-WORKS.md
-- Security: https://github.com/mop4r/orquestrador/blob/main/SECURITY.md
+- Repository: https://github.com/mop4r/claude-conductor
+- Website: https://mop4r.github.io/claude-conductor/
+- Portuguese: https://mop4r.github.io/claude-conductor/pt-br/
+- Benchmark: https://github.com/mop4r/claude-conductor/blob/main/BENCHMARK.md
+- How it works: https://github.com/mop4r/claude-conductor/blob/main/HOW-IT-WORKS.md
+- Security: https://github.com/mop4r/claude-conductor/blob/main/SECURITY.md
 - License: MIT
 
 ## Problem and solution
@@ -27,5 +27,5 @@ Claude writes requests, the Python tool delegates to an AI CLI, and Claude revie
 
 ## Install
 Requires Claude Code, Python 3.11+ and at least one logged-in supported CLI.
-- Windows: `git clone https://github.com/mop4r/orquestrador "$HOME\.claude\skills\orquestrador"`
-- macOS/Linux: `git clone https://github.com/mop4r/orquestrador ~/.claude/skills/orquestrador`
+- Windows: `git clone https://github.com/mop4r/claude-conductor "$HOME\.claude\skills\claude-conductor"`
+- macOS/Linux: `git clone https://github.com/mop4r/claude-conductor ~/.claude/skills/claude-conductor`

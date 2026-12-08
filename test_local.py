@@ -17,7 +17,7 @@ class Caminhos(unittest.TestCase):
         p = mock.patch.object(local, "CASA", self.casa)
         p.start()
         self.addCleanup(p.stop)
-        limpo = {k: v for k, v in os.environ.items() if not k.startswith("ORQUESTRADOR_")}
+        limpo = {k: v for k, v in os.environ.items() if not k.startswith("CONDUCTOR_")}
         p = mock.patch.dict(os.environ, limpo, clear=True)
         p.start()
         self.addCleanup(p.stop)
@@ -28,9 +28,9 @@ class Caminhos(unittest.TestCase):
         self.assertEqual(local.workspace(), self.casa / "workspace")
 
     def test_variavel_de_ambiente_vence(self):
-        with mock.patch.dict(os.environ, {"ORQUESTRADOR_WORKSPACE": str(self.casa / "x"),
-                                          "ORQUESTRADOR_SKILLS": str(self.casa / "s"),
-                                          "ORQUESTRADOR_TAGTEAM": str(self.casa / "t")}):
+        with mock.patch.dict(os.environ, {"CONDUCTOR_WORKSPACE": str(self.casa / "x"),
+                                          "CONDUCTOR_SKILLS": str(self.casa / "s"),
+                                          "CONDUCTOR_TAGTEAM": str(self.casa / "t")}):
             self.assertEqual((local.workspace(), local.skills(), local.tagteam()),
                              (self.casa / "x", self.casa / "s", self.casa / "t"))
 
@@ -41,7 +41,7 @@ class Caminhos(unittest.TestCase):
         self.assertEqual(local.tagteam(), alvo)
 
     def test_variavel_vazia_nao_conta(self):
-        with mock.patch.dict(os.environ, {"ORQUESTRADOR_SKILLS": "  "}):
+        with mock.patch.dict(os.environ, {"CONDUCTOR_SKILLS": "  "}):
             self.assertEqual(local.skills(), self.casa / ".claude" / "skills")
 
 

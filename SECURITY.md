@@ -1,13 +1,13 @@
 # Security
 
-## What orquestrador does, and what it does not
+## What claude-conductor does, and what it does not
 
-orquestrador runs the Codex, Gemini (`agy`) and Grok CLIs headless, with their approval prompts switched off, inside a
+claude-conductor runs the Codex, Gemini (`agy`) and Grok CLIs headless, with their approval prompts switched off, inside a
 folder you give it. Treat a delegation like letting another developer work unattended on that folder.
 
 What the tool does about it:
 
-- **Only the folder you name.** It must be inside `ORQUESTRADOR_WORKSPACE` (default `~/workspace`, otherwise your
+- **Only the folder you name.** It must be inside `CONDUCTOR_WORKSPACE` (default `~/workspace`, otherwise your
   home), and folders named like a secrets store (`credenciais`, `credentials`, `secrets`, `.ssh`, `.gnupg`, `.aws`) are
   refused. The request tells the AI to stay in the folder, never read credentials and never commit, push or merge.
 - **Review-only tasks are checked.** A `revisao` task that changed any file is reported as `mexeu_em_leitura`.
@@ -27,5 +27,5 @@ What it does **not** do:
 
 ## Reporting a vulnerability
 
-Please open a [private security advisory](https://github.com/mop4r/orquestrador/security/advisories/new) on GitHub
+Please open a [private security advisory](https://github.com/mop4r/claude-conductor/security/advisories/new) on GitHub
 instead of a public issue. Include your system, the CLI versions and the steps to reproduce.

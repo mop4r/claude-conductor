@@ -1,4 +1,4 @@
-# How orquestrador works
+# How claude-conductor works
 
 Claude Code stays in charge: it writes the plan, decides who does each piece and reviews the result. The work itself
 goes to the other subscriptions you already pay for (OpenAI Codex, Google Gemini through the Antigravity `agy` CLI and
@@ -72,7 +72,7 @@ but 11 reviews of ~12 thousand characters used half of that week. It is a reserv
 routine reviews.
 
 ## Safety
-- The working folder must be inside `ORQUESTRADOR_WORKSPACE` (default `~/workspace` when it exists, otherwise your
+- The working folder must be inside `CONDUCTOR_WORKSPACE` (default `~/workspace` when it exists, otherwise your
   home), and no folder named like a secrets store (`credenciais`, `credentials`, `secrets`, `.ssh`, `.gnupg`, `.aws`)
   is ever sent.
 - The CLIs run with their own approval switches off (`--dangerously-bypass-approvals-and-sandbox`, `--always-approve`,
@@ -84,7 +84,7 @@ routine reviews.
 
 | Variable | Default |
 |---|---|
-| `ORQUESTRADOR_WORKSPACE` | `~/workspace` if it exists, otherwise your home |
-| `ORQUESTRADOR_SKILLS` | `~/.claude/skills` (where `qualidade-ao-codar` and `seguranca-ao-codar` are looked for) |
-| `ORQUESTRADOR_TAGTEAM` | TagTeam's `scripts/` inside `~/.claude/skills` (needed only for the Codex quota) |
-| `ORQUESTRADOR_AVALIACAO` | the `avaliacao/qualidade` folder of a claude-skills-seguranca clone (benchmark only) |
+| `CONDUCTOR_WORKSPACE` | `~/workspace` if it exists, otherwise your home |
+| `CONDUCTOR_SKILLS` | `~/.claude/skills` (where `qualidade-ao-codar` and `seguranca-ao-codar` are looked for) |
+| `CONDUCTOR_TAGTEAM` | TagTeam's `scripts/` inside `~/.claude/skills` (needed only for the Codex quota) |
+| `CONDUCTOR_AVALIACAO` | the `avaliacao/qualidade` folder of a claude-skills-seguranca clone (benchmark only) |

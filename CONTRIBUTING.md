@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. orquestrador runs other AIs with their approval prompts switched off, on your code, against your
+Thanks for helping. claude-conductor runs other AIs with their approval prompts switched off, on your code, against your
 paid plans, so the bar is: **never touch a folder it was not given, never let two AIs mix one delivery, never burn a
 plan past its week.**
 
@@ -9,12 +9,12 @@ plan past its week.**
 Python 3.11+. No dependencies.
 
 ```sh
-git clone https://github.com/mop4r/orquestrador
-cd orquestrador
+git clone https://github.com/mop4r/claude-conductor
+cd claude-conductor
 python -I -m unittest discover -p "test_*.py" -v
 ```
 
-To try a change for real, point Claude Code at your clone (`~/.claude/skills/orquestrador` can be the clone itself)
+To try a change for real, point Claude Code at your clone (`~/.claude/skills/claude-conductor` can be the clone itself)
 and run `python -I delegar.py --ver --pasta <folder> --pedido <file.md>` first: it shows the choice without running
 anything.
 

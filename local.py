@@ -1,9 +1,9 @@
 """Onde ficam as coisas nesta máquina. Tudo tem um padrão e pode ser trocado por variável de ambiente.
 
-ORQUESTRADOR_WORKSPACE  pasta dentro da qual uma delegação pode trabalhar (padrão: ~/workspace se existir, senão a home)
-ORQUESTRADOR_SKILLS     pasta com as skills qualidade-ao-codar e seguranca-ao-codar (padrão: ~/.claude/skills)
-ORQUESTRADOR_TAGTEAM    pasta scripts/ do TagTeam, que lê a cota do Codex pelo app-server (padrão: a skill instalada)
-ORQUESTRADOR_AVALIACAO  tarefas do benchmark: avaliacao/qualidade do repo claude-skills-seguranca
+CONDUCTOR_WORKSPACE  pasta dentro da qual uma delegação pode trabalhar (padrão: ~/workspace se existir, senão a home)
+CONDUCTOR_SKILLS     pasta com as skills qualidade-ao-codar e seguranca-ao-codar (padrão: ~/.claude/skills)
+CONDUCTOR_TAGTEAM    pasta scripts/ do TagTeam, que lê a cota do Codex pelo app-server (padrão: a skill instalada)
+CONDUCTOR_AVALIACAO  tarefas do benchmark: avaliacao/qualidade do repo claude-skills-seguranca
 """
 import os
 import tempfile
@@ -23,17 +23,17 @@ def _primeiro(*caminhos):
 
 def workspace():
     ws = CASA / "workspace"
-    return _env("ORQUESTRADOR_WORKSPACE") or (ws if ws.is_dir() else CASA)
+    return _env("CONDUCTOR_WORKSPACE") or (ws if ws.is_dir() else CASA)
 
 
 def skills():
-    return _env("ORQUESTRADOR_SKILLS") or CASA / ".claude" / "skills"
+    return _env("CONDUCTOR_SKILLS") or CASA / ".claude" / "skills"
 
 
 def tagteam():
     """Scripts do TagTeam (o nome da pasta da skill varia conforme a instalação). None se não houver."""
     base = CASA / ".claude" / "skills"
-    return _env("ORQUESTRADOR_TAGTEAM") or _primeiro(base / "tagteam" / "scripts", base / "antigravity" / "scripts")
+    return _env("CONDUCTOR_TAGTEAM") or _primeiro(base / "tagteam" / "scripts", base / "antigravity" / "scripts")
 
 
 def uso_claude():
@@ -48,4 +48,4 @@ def avaliacao():
     nomes = [ws / "repos" / "skills-seguranca" / "avaliacao" / "qualidade",
              ws / "claude-skills-seguranca" / "avaliacao" / "qualidade",
              CASA / "claude-skills-seguranca" / "avaliacao" / "qualidade"]
-    return _env("ORQUESTRADOR_AVALIACAO") or _primeiro(*nomes) or nomes[0]
+    return _env("CONDUCTOR_AVALIACAO") or _primeiro(*nomes) or nomes[0]
