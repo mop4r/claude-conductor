@@ -194,7 +194,8 @@ def mudados(antes, depois):
 
 
 # ---------------------------------------------------------------- execução
-ACENTO_PERDIDO = re.compile(r"[^\W\d_]\?[^\W\d_]")
+# letra?letra, menos o "?" de query string de URL ("?limit=50"): código cheio de endereço não é acento perdido
+ACENTO_PERDIDO = re.compile(r"[^\W\d_]\?(?![A-Za-z0-9_.-]*=)[^\W\d_]")
 TEXTO_MAX = 2_000_000
 
 
@@ -245,12 +246,32 @@ def dividir_comando(texto):
     return [a[1:-1] if len(a) >= 2 and a[0] == a[-1] and a[0] in "\"'" else a for a in shlex.split(texto, posix=False)]
 
 
+SHELL = {"&&", "||", "|", ";", ">", ">>", "<", "&"}
+
+
+def _onde_rodar(pasta, args):
+    """'cd <subpasta> && comando' roda o comando na subpasta, sem shell; a subpasta fica presa dentro da pasta.
+    Qualquer outro encadeamento de shell é recusado com o motivo (antes falhava como 'comando não encontrado: cd')."""
+    cwd = pasta
+    if len(args) >= 4 and args[0].lower() == "cd" and args[2] == "&&":
+        alvo = (pasta / args[1]).resolve()
+        if alvo != pasta.resolve() and pasta.resolve() not in alvo.parents:
+            raise ErroDeUso(f"--teste: 'cd {args[1]}' sai da pasta da delegação")
+        if not alvo.is_dir():
+            raise ErroDeUso(f"--teste: a subpasta '{args[1]}' não existe")
+        cwd, args = alvo, args[3:]
+    if any(a in SHELL for a in args) or args[0].lower() == "cd":
+        raise ErroDeUso("--teste não passa por shell: sem &&, |, ; ou redirecionamento "
+                        "(só 'cd <subpasta> && <comando>' no começo é aceito)")
+    return cwd, args
+
+
 def _teste(pasta, teste, prazo_s):
     if not teste:
         return None
-    args = dividir_comando(teste)
+    cwd, args = _onde_rodar(Path(pasta), dividir_comando(teste))
     try:
-        r = subprocess.run(args, cwd=str(pasta), capture_output=True, text=True, encoding="utf-8",
+        r = subprocess.run(args, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=prazo_s, check=False, shell=False)
         return {"ok": r.returncode == 0, "codigo": r.returncode, "fim": (r.stdout + r.stderr)[-3000:]}
     except FileNotFoundError:

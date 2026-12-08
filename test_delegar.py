@@ -165,6 +165,30 @@ class Delegar(unittest.TestCase):
         alertas = delegar._checar(self.pasta, ["pt.html", "ok.md", "fffd.txt"])
         self.assertEqual(sorted(a.split(":")[0] for a in alertas if "acento" in a), ["fffd.txt", "pt.html"])
 
+    def test_url_com_query_nao_e_acento_perdido(self):
+        # três endereços com ?limit= num arquivo de código: não é texto que perdeu acento
+        (self.pasta / "api.ts").write_text(
+            "get('/a?limit=50'); get('/b?max=500'); get('/c?limit=20'); // ação", encoding="utf-8")
+        alertas = delegar._checar(self.pasta, ["api.ts"])
+        self.assertEqual([a for a in alertas if "acento" in a], [])
+
+    def test_teste_com_cd_roda_na_subpasta_sem_shell(self):
+        sub = self.pasta / "frontend"
+        sub.mkdir()
+        cmd = f'cd frontend && "{sys.executable}" -c "import os; open(\'onde.txt\', \'w\').write(os.getcwd())"'
+        r = delegar._teste(self.pasta, cmd, 60)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(Path((sub / "onde.txt").read_text()).resolve(), sub.resolve())
+
+    def test_teste_com_cd_para_fora_da_pasta_e_recusado(self):
+        with self.assertRaises(delegar.ErroDeUso):
+            delegar._teste(self.pasta, f'cd .. && "{sys.executable}" -c "pass"', 60)
+
+    def test_teste_com_encadeamento_de_shell_e_recusado_com_o_motivo(self):
+        with self.assertRaises(delegar.ErroDeUso) as e:
+            delegar._teste(self.pasta, f'"{sys.executable}" -c "pass" && echo fim', 60)
+        self.assertIn("shell", str(e.exception))
+
     def test_resposta_vazia_nao_e_sucesso(self):
         res, _ = self.rodar([("b.py", 0, "")])
         self.assertEqual(res["status"], "falhou")

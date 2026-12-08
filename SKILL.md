@@ -33,6 +33,8 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
    ```
    python -I <this skill>/delegar.py --pasta <folder> --pedido <request.md> --tipo <pesado|medio|simples|revisao> --teste "<command>"
    ```
+   `--teste` runs without a shell: no `&&`, `|`, `;` or redirection, except a leading `cd <subfolder> && <command>`
+   (kept inside the folder), e.g. `--teste "cd frontend && npm.cmd test"`.
    `--ver` shows the choice without running; `--ia/--modelo/--esforco` force a choice (only with a reason).
    Types: **pesado** (heavy) = new business logic, concurrency, integrations, hard bugs; **medio** (medium) = a regular
    feature, a fix with a known cause; **simples** (simple) = mechanical work with the code almost given, routine tests,
