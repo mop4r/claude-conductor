@@ -67,3 +67,4 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
 | A delegated conversation shows up in Claude's resume list | the first request lost the `[orquestrador]` tag | `delegar.py` always starts the instruction with it; TagTeam 0.7.5+ skips those chats |
 | Grok receives `?` instead of accented letters | the prompt went as a command-line argument through a `.cmd` launcher | fixed: the prompt goes by `--prompt-file` (UTF-8) |
 | `account/read failed … routing discovery` from Codex | stale login | `codex logout; codex login` |
+| Long read-only analysis (10k+ lines to read and report on) comes back `ok` but partial or empty, in under a minute | Codex `gpt-6.1-terra` low gives up on long reading (seen twice: 29 s and 61 s, "não li todos") | split the scope into ~5-10k-line parts and send them to Gemini Hydrogen (about 2 min each) or Codex Sol low (about 8 min); always check the report lists every file in scope |
