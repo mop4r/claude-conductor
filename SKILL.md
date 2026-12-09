@@ -48,7 +48,8 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
 5. **Review:** `git diff` in the folder (only the listed files). Check it against the request and against what usually
    goes wrong (race conditions, clocks, provider errors, migrations, caches, screen states, tests that do not prove the
    rule). Recurring weak spots of delegated work: incomplete pagination or retry, repeated POSTs, missing error states on
-   screens, tests that would pass with the bug. A diff too large to read carefully = ask for it in parts.
+   screens, tests that would pass with the bug, the same test block pasted several times (it inflates the test count:
+   list duplicated test names before trusting "N passed"). A diff too large to read carefully = ask for it in parts.
 6. Defect found: a new delegation to the **same AI** with the exact defect (file, line, what to expect), or fix it inline
    if it is small. Two rounds without fixing it: Claude does it.
 7. Approved: commit and follow the project's normal flow.
