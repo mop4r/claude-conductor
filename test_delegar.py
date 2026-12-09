@@ -146,6 +146,49 @@ class Delegar(unittest.TestCase):
             with self.assertRaises(delegar.ErroDeUso):
                 self.rodar([("b.py", 0, resposta_ok())])
 
+    def test_trava_de_dono_morto_e_retomada_na_hora(self):
+        # a delegação anterior foi morta por fora (falta de memória, janela fechada): a trava ficou
+        trava = self.pasta / ".orquestrador" / "trava"
+        trava.parent.mkdir(exist_ok=True)
+        trava.write_text("999999", encoding="utf-8")
+        with delegar.Trava(self.pasta, 3600, vivo=lambda pid: False):
+            self.assertEqual(trava.read_text(encoding="utf-8"), str(os.getpid()))
+        self.assertFalse(trava.exists())
+
+    def test_trava_de_dono_vivo_continua_valendo(self):
+        trava = self.pasta / ".orquestrador" / "trava"
+        trava.parent.mkdir(exist_ok=True)
+        trava.write_text("999999", encoding="utf-8")
+        with self.assertRaises(delegar.ErroDeUso):
+            with delegar.Trava(self.pasta, 3600, vivo=lambda pid: True):
+                pass
+        self.assertEqual(trava.read_text(encoding="utf-8"), "999999")
+
+    def test_trava_sem_pid_legivel_segue_a_validade(self):
+        # criada e ainda não escrita (ou corrompida): sem dono conhecido, vale o prazo de antes
+        trava = self.pasta / ".orquestrador" / "trava"
+        trava.parent.mkdir(exist_ok=True)
+        trava.write_text("", encoding="utf-8")
+        with self.assertRaises(delegar.ErroDeUso):
+            with delegar.Trava(self.pasta, 3600, vivo=lambda pid: False):
+                pass
+
+    def test_processo_vivo_consulta_sem_matar(self):
+        # no Windows, os.kill(pid, 0) encerra o processo; a consulta não pode mexer nele
+        import subprocess
+        # sleep proposital: o filho só precisa ficar vivo enquanto o teste o consulta (é morto no finally)
+        filho = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            self.assertTrue(delegar._processo_vivo(filho.pid))
+            # sleep proposital: dá tempo de um encerramento disparado pela consulta aparecer no poll
+            time.sleep(0.3)
+            self.assertIsNone(filho.poll(), "a consulta matou o processo")
+        finally:
+            filho.kill()
+            filho.wait(timeout=10)
+        self.assertFalse(delegar._processo_vivo(filho.pid))
+        self.assertFalse(delegar._processo_vivo(0))
+
     def test_ia_sem_cli_instalado_sai_da_fila(self):
         res, cli = self.rodar([("b.py", 0, resposta_ok())], instalado=lambda ia: ia != "gemini")
         self.assertEqual(res["status"], "ok")

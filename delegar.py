@@ -150,22 +150,75 @@ def _excluir_do_git(pasta):
                        encoding="utf-8")
 
 
-class Trava:
-    """Uma delegação por pasta de cada vez. Trava de quem morreu (mais velha que o prazo + 10 min) é retomada."""
+def _processo_vivo(pid):
+    """O processo existe? Só consulta: no Windows, os.kill(pid, 0) ENCERRA o processo, por isso a API do sistema."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5  # acesso negado: existe, é de outro usuário
+        try:
+            codigo = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(codigo)):
+                return True  # na dúvida, vivo: a trava segue valendo pelo prazo
+            return codigo.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
-    def __init__(self, pasta, prazo_s):
+
+class Trava:
+    """Uma delegação por pasta de cada vez.
+
+    A trava guarda o PID de quem a criou. Dono que não existe mais (delegação morta por fora: falta de memória,
+    janela fechada) libera a pasta na hora; sem PID legível, vale o prazo (mais velha que o prazo + 10 min é
+    retomada). PID reaproveitado por outro processo só faz esperar o prazo, nunca rodar duas ao mesmo tempo.
+    """
+
+    def __init__(self, pasta, prazo_s, vivo=None):
         self.arq = pasta / ".orquestrador" / "trava"
         self.validade = prazo_s + 600
+        self.vivo = vivo or _processo_vivo
+
+    def _abandonada(self):
+        try:
+            dono = int(self.arq.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            dono = None
+        if dono is not None and not self.vivo(dono):
+            return True
+        try:
+            return time.time() - self.arq.stat().st_mtime >= self.validade
+        except FileNotFoundError:
+            return True
 
     def __enter__(self):
         self.arq.parent.mkdir(exist_ok=True)
         try:
             fd = os.open(self.arq, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            if time.time() - self.arq.stat().st_mtime < self.validade:
+            if not self._abandonada():
                 raise ErroDeUso("já há uma delegação rodando nesta pasta") from None
             self.arq.unlink(missing_ok=True)
-            fd = os.open(self.arq, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                fd = os.open(self.arq, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                # outra delegação retomou a mesma trava no mesmo instante: ela fica com a pasta
+                raise ErroDeUso("já há uma delegação rodando nesta pasta") from None
         os.write(fd, str(os.getpid()).encode())
         os.close(fd)
         return self

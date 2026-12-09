@@ -30,8 +30,9 @@ needed: every call uses the CLI's normal login and counts against that plan.
    finish with a short summary. The CLI gets only a short instruction that **starts with `[orquestrador]`** and points to
    that file. [TagTeam](https://github.com/mop4r/tagteam) 0.7.5+ never mirrors chats that start with that tag, so
    delegated sessions do not flood Claude's resume list.
-3. **Run.** One delegation per folder at a time (a lock file; a lock older than the deadline + 10 minutes is taken
-   over). The CLI runs with a deadline per task type; when it expires, the whole process tree is killed (the npm/`.cmd`
+3. **Run.** One delegation per folder at a time (a lock file with the owner's PID: a lock whose owner no longer
+   exists, such as a delegation killed from outside, is taken over at once; without a readable PID, a lock older than
+   the deadline + 10 minutes is). The CLI runs with a deadline per task type; when it expires, the whole process tree is killed (the npm/`.cmd`
    launchers start the real program as a child).
 4. **Fall back carefully.** If the CLI failed because of quota, login or account **and changed nothing**, the next
    candidate runs. If it changed files and then failed, it stops there: two AIs on one delivery is a mix nobody reviewed.
