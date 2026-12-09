@@ -64,6 +64,7 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
 | Symptom | Cause | Fix |
 |---|---|---|
 | `sem_ia` | every AI above 80% of its 5-hour window, or its week is used up | wait for the renewal (`cotas.py` says when) or do it inline |
+| Two parallel deliveries both built the same shared piece (schema, migration, model, a component) and collide | both requests quoted the shared contract, and each AI implemented all of it | in parallel requests, say which folder owns each shared file and list the files the other must NOT touch; review the overlap before merging |
 | Grok `Cannot use this model` | the CLI changed model names | `grok-4.7` plus `--esforco`; see `grok models` |
 | A delegated conversation shows up in Claude's resume list | the first request lost the `[orquestrador]` tag | `delegar.py` always starts the instruction with it; TagTeam 0.7.5+ skips those chats |
 | Grok receives `?` instead of accented letters | the prompt went as a command-line argument through a `.cmd` launcher | fixed: the prompt goes by `--prompt-file` (UTF-8) |
