@@ -86,13 +86,21 @@ python -I <this skill>/debater.py --pasta <code folder> --pergunta <question.md>
 Haiku, Sonnet, Opus and Fable keep the delivery quality of the rung above by asking it for a review only when the work
 needs it, through `escada.py` (it is not a Claude subagent: it runs `claude -p` and the other AIs' CLIs):
 ```
-py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fable> --complexidade <media|alta|critica> --pergunta <question.md | ->
+py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fable> --complexidade <media|alta|critica> [--confirmacao-final] --pergunta <question.md | ->
 ```
-- **Which rung:** `media` and `alta` go straight to Opus, `critica` straight to Fable (skipping rungs is safer than
-  climbing one by one); a caller already at or above that rung goes one up; from Fable, the next rung is the debate
-  (`debater.py`) between the frontier models of Codex and Gemini. It never goes down.
+- **Which rung:** `media` goes straight to Opus; `alta` and `critica` go straight to the debate (`debater.py`) between
+  the frontier models of Codex and Gemini (skipping rungs is safer than climbing one by one); a caller already at or
+  above that rung goes one up, and from Opus the next rung is the debate. It never goes down.
+- **Fable only breaks ties** (since 10/12/2026: on 10/12 the debate found as many real defects as Fable rounds, at no
+  Claude cost, while each Fable review round used 15 to 22% of the 5-hour window): it answers only when the debate
+  ends without consensus, with a single answer or with none (it gets the debate's answers to decide), or with
+  `--confirmacao-final`, a single final confirmation round on a critical change. Without Fable quota, Opus breaks the
+  tie if the caller is below it. `fable_so_desempate: false` in `roteamento.json` restores Fable as a direct rung.
+- **Reviewers only find** (`debater.SO_ACHA`, in every reviewer prompt): each defect with file:line, what breaks and
+  when, without writing the fix. Measured in `bench/revisao`: the same quality as find-and-fix, at the lowest cost;
+  the fix goes to Codex Sol through `delegar.py`, and Claude reads the diff and runs the tests and mutants.
 - **Anthropic quota first:** each Claude rung has its own limit (`roteamento.json`, key `escada`; Fable, the most
-  expensive, the strictest). Without quota, the Opus rung becomes a frontier reviewer of another AI (Codex Astra,
+  expensive, the strictest: 50% of the 5-hour window). Without quota, the Opus rung becomes a frontier reviewer of another AI (Codex Astra,
   Gemini Carbon or Neon, each within its own limit, then the cheaper fallbacks) and the Fable rung becomes the debate
   straight away. A Claude quota reading older than 30 min counts as unknown (the status line does not run headless).
 - **A Claude rung** runs headless on the plan (no API key), without the user's hooks (`--setting-sources project`),

@@ -4,9 +4,11 @@ Uso, de dentro de qualquer sessão (Haiku, Sonnet, Opus, Fable):
     py -3 -I <esta pasta>/escada.py --pasta <código> --de <haiku|sonnet|opus|fable> --complexidade <media|alta|critica>
         --pergunta <arquivo.md | ->        (com "-", a pergunta vem pela entrada padrão)
 
-1. O degrau de destino sai da complexidade, pulando degraus quando vale: média e alta vão direto ao Opus, crítica
-   direto ao Fable; quem já está no degrau sobe um. Do Fable, o próximo é o debate entre os modelos de ponta das
-   outras IAs (`debater.py`). Nunca desce.
+1. O degrau de destino sai da complexidade, pulando degraus quando vale: média vai direto ao Opus; alta e crítica,
+   ao debate entre os modelos de ponta das outras IAs (`debater.py`), que revisa tão bem quanto o Fable sem gastar a
+   cota da Anthropic (medido em 10/12/2026); quem já está no degrau sobe um. O Fable responde só em dois casos: o
+   debate não chegou a consenso (desempate) ou `--confirmacao-final` (uma única rodada final em mudança crítica).
+   Nunca desce.
 2. Cota da Anthropic primeiro: cada degrau Claude tem o seu limite (o Fable, mais caro, o mais apertado). Sem cota, o
    Opus vira um revisor de ponta de outra IA (Codex Astra, Gemini Carbon ou Neon, conforme a cota de cada um) e o
    Fable vira o debate direto entre Gemini e Codex. Leitura de cota velha (a barra de status não roda sem tela) conta
@@ -41,9 +43,11 @@ COMPLEXIDADES = ("media", "alta", "critica")
 PERGUNTA_MAX = 60_000
 
 ESCADA_PADRAO = {
-    "complexidade": {"media": "opus", "alta": "opus", "critica": "fable"},
+    "complexidade": {"media": "opus", "alta": "debate", "critica": "debate"},
+    # o Fable não é destino direto: só desempata o debate sem consenso ou faz a confirmação final pedida
+    "fable_so_desempate": True,
     # a cota é do plano da Anthropic, uma só para os quatro; o degrau mais caro exige mais folga
-    "claude": {"opus": {"limite_5h": 85, "folga_minima": -20}, "fable": {"limite_5h": 70, "folga_minima": -10}},
+    "claude": {"opus": {"limite_5h": 85, "folga_minima": -20}, "fable": {"limite_5h": 50, "folga_minima": -10}},
     "cota_velha_min": 30,
     "profundidade_max": 4,
     "chamadas_max": 6,
@@ -61,6 +65,7 @@ ESCADA_PADRAO = {
 PEDIDO_CLAUDE = """Você é o degrau {modelo} da escada de revisão (cadeia {cadeia}, nível {nivel}). Quem pediu: {de}.
 Responda à pergunta abaixo com evidência conferida por você no código, em {pasta} (só leitura: Read, Grep, Glob).
 Seja adversarial e preciso: confira antes de afirmar; não concorde por educação.
+{so_acha}
 
 Subir mais um degrau (uma vez, no máximo): só se, depois de investigar, a sua confiança não for alta E a questão for de
 risco (concorrência, dado perdido ou errado, produção, segurança, dinheiro). Para subir, rode pela ferramenta Bash
@@ -84,6 +89,7 @@ SOBRE_O_TOPO = {
 
 PEDIDO_EXTERNO = """Você está fazendo a revisão que normalmente seria do Claude Opus (a cota da Anthropic está baixa).
 Responda à pergunta com evidência conferida no código (arquivo:linha). Seja adversarial e preciso.
+{so_acha}
 Termine com exatamente duas linhas:
 VEREDITO: <a sua conclusão em uma frase>
 CONFIANCA: <alta | media | baixa>
@@ -134,24 +140,43 @@ def claude_bloqueado(modelo, estado, idade_min, cfg):
     return delegar._motivo_fora(c, lim.get("limite_5h", 85), lim.get("folga_minima", -20))
 
 
-def destino(de, complexidade, cfg):
-    """O degrau que deve responder: o da complexidade, ou um acima de quem pediu; acima do Fable, o debate."""
-    alvo = RANK[cfg["complexidade"][complexidade]]
+def destino(de, complexidade, cfg, final=False):
+    """O degrau que deve responder: o da complexidade, ou um acima de quem pediu; acima do Fable, o debate. Com
+    fable_so_desempate, o Fable vira o debate, a não ser na confirmação final (final=True), que vai ao Fable."""
+    if final:
+        return "debate" if de == "fable" else "fable"
+    nome = cfg["complexidade"][complexidade]
+    alvo = len(NIVEIS) if nome == "debate" else RANK[nome]
     if de in RANK:
         alvo = max(alvo, RANK[de] + 1)
+    if alvo == RANK["fable"] and cfg.get("fable_so_desempate"):
+        alvo = len(NIVEIS)
     return "debate" if alvo >= len(NIVEIS) else NIVEIS[alvo]
 
 
-def rotear(de, complexidade, cfg, estado, idade):
+def desempatador(de, cfg, estado, idade):
+    """Quem desempata um debate sem consenso (ou sem resposta): o Fable dentro da cota; sem ela, o Opus, se quem pediu
+    está abaixo dele. (modelo, por quê) ou (None, por quê)."""
+    if de == "fable":
+        return None, "quem pediu já é o Fable"
+    motivo = claude_bloqueado("fable", estado, idade, cfg)
+    if not motivo:
+        return "fable", "desempate do debate"
+    if RANK.get(de, -1) < RANK["opus"] and not claude_bloqueado("opus", estado, idade, cfg):
+        return "opus", f"desempate do debate; fable: {motivo}"
+    return None, f"sem desempate: fable: {motivo}"
+
+
+def rotear(de, complexidade, cfg, estado, idade, final=False):
     """(tipo, degrau Claude ou None, por quê): "claude" no degrau da complexidade, "externo" no lugar do Opus sem cota
     da Anthropic, "debate" acima do Fable ou no lugar dele sem cota (a não ser que quem pediu esteja abaixo do Opus e o
     Opus ainda tenha cota: aí o Opus responde)."""
-    alvo = destino(de, complexidade, cfg)
+    alvo = destino(de, complexidade, cfg, final)
     if alvo == "debate":
-        return "debate", None, f"complexidade {complexidade}, pedido de {de}: acima do Fable"
+        return "debate", None, f"complexidade {complexidade}, pedido de {de}: debate (o Fable só desempata)"
     motivo = claude_bloqueado(alvo, estado, idade, cfg)
     if not motivo:
-        return "claude", alvo, f"complexidade {complexidade}, pedido de {de}"
+        return "claude", alvo, ("confirmação final" if final else f"complexidade {complexidade}") + f", pedido de {de}"
     if alvo == "fable" and RANK.get(de, -1) < RANK["opus"] and not claude_bloqueado("opus", estado, idade, cfg):
         return "claude", "opus", f"fable: {motivo}; o Opus ainda tem cota"
     return ("debate" if alvo == "fable" else "externo"), None, motivo
@@ -240,7 +265,8 @@ def degrau_claude(amb, cad, modelo, de, pasta, pergunta, cfg):
     n = len(cad.ler()["chamadas"]) + 1
     pedido = cad.dir / f"pedido-{n}-{modelo}.md"
     pedido.write_text(PEDIDO_CLAUDE.format(modelo=modelo, cadeia=cad.id, nivel=cad.nivel, de=de, pasta=pasta,
-                                           sobre_o_topo=SOBRE_O_TOPO.get(modelo, ""), pergunta=pergunta),
+                                           sobre_o_topo=SOBRE_O_TOPO.get(modelo, ""), pergunta=pergunta,
+                                           so_acha=debater.SO_ACHA),
                       encoding="utf-8")
     instrucao = f"Leia o arquivo {pedido.as_posix()} e faça exatamente o que ele pede."
     rodar = amb.rodar_claude or _rodar_claude_padrao
@@ -266,7 +292,7 @@ def degrau_externo(amb, cad, pasta, pergunta, cfg, estado):
         nome = f"escada-{cad.id}-{n}.md"
         arq = pasta / ".orquestrador" / nome
         arq.write_text(delegar.PREAMBULO.format(pasta=pasta, skills=delegar.SKILLS.as_posix(), modo=delegar.MODO_LEITURA)
-                       + PEDIDO_EXTERNO.format(pergunta=pergunta), encoding="utf-8")
+                       + PEDIDO_EXTERNO.format(pergunta=pergunta, so_acha=debater.SO_ACHA), encoding="utf-8")
         try:
             antes = delegar.fotografia(pasta)
             cmd, modo = clis.comando(cand["ia"], cand["modelo"], cand.get("esforco"), pasta, so_leitura=True)
@@ -296,7 +322,19 @@ def degrau_debate(amb, cad, pasta, pergunta):
 
 
 # ---------------------------------------------------------------- escada
-def escada(pasta, pergunta, de, complexidade, amb=None):
+def _anotar(cad, r, de):
+    return cad.anotar({k: r.get(k) for k in ("degrau", "ia", "modelo", "status", "segundos", "veredito", "confianca",
+                                             "por_que")} | {"de": de, "nivel": cad.nivel})
+
+
+PEDIDO_DESEMPATE = """{pergunta}
+
+O DEBATE ENTRE AS OUTRAS IAS ({status}) respondeu assim. Confira no código e decida; não concorde por educação.
+{respostas}
+"""
+
+
+def escada(pasta, pergunta, de, complexidade, amb=None, final=False):
     amb = amb or Ambiente()
     cfg = config(amb.rot if amb.rot is not None else delegar.ler_roteamento())
     env = amb.env if amb.env is not None else dict(os.environ)
@@ -310,7 +348,7 @@ def escada(pasta, pergunta, de, complexidade, amb=None):
                 "cadeia": cad.id}
     estado = amb.cotas()
     idade = amb.idade_cota_min() if callable(amb.idade_cota_min) else _idade_cota_claude()
-    tipo, alvo, por_que = rotear(de, complexidade, cfg, estado, idade)
+    tipo, alvo, por_que = rotear(de, complexidade, cfg, estado, idade, final)
     if tipo == "debate":
         r = degrau_debate(amb, cad, pasta, pergunta)
     elif tipo == "externo":
@@ -318,8 +356,17 @@ def escada(pasta, pergunta, de, complexidade, amb=None):
     else:
         r = degrau_claude(amb, cad, alvo, de, pasta, pergunta, cfg)
     r["por_que"] = por_que
-    total = cad.anotar({k: r.get(k) for k in ("degrau", "ia", "modelo", "status", "segundos", "veredito", "confianca",
-                                              "por_que")} | {"de": de, "nivel": cad.nivel})
+    total = _anotar(cad, r, de)
+    if tipo == "debate" and r["status"] in ("sem_consenso", "opiniao_unica", "sem_ia"):
+        quem, por_que2 = desempatador(de, cfg, estado, idade)
+        if quem and total < cfg["chamadas_max"]:
+            debate = {k: r.get(k) for k in ("status", "veredito", "registro")}
+            r = degrau_claude(amb, cad, quem, de, pasta, PEDIDO_DESEMPATE.format(
+                pergunta=pergunta, status=r["status"], respostas=(r.get("resposta") or "(nenhuma)")[-12000:]), cfg)
+            r["por_que"], r["debate"] = f"debate {debate['status']}: {por_que2}", debate
+            total = _anotar(cad, r, de)
+        else:
+            r["por_que"] += f"; {por_que2 if not quem else 'sem desempate: teto de chamadas da cadeia'}"
     with (delegar.REGISTRO / "delegacoes.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps({"id": cad.id, "tipo": "escada", "de": de, "degrau": r.get("degrau"), "modelo": r.get("modelo"),
                             "status": r.get("status"), "segundos": r.get("segundos")}, ensure_ascii=False) + "\n")
@@ -335,13 +382,15 @@ def ler_pergunta(arg):
     return texto
 
 
-def previa(de, complexidade, cfg, estado, idade, instalado):
+def previa(de, complexidade, cfg, estado, idade, instalado, final=False):
     """O que a escada faria agora, pela mesma rota da execução (rotear), não só pela complexidade: com a cota da
     Anthropic acabando, o degrau pela complexidade pode ser o Fable e a rota real, o debate."""
-    tipo, degrau, por_que = rotear(de, complexidade, cfg, estado, idade)
+    tipo, degrau, por_que = rotear(de, complexidade, cfg, estado, idade, final)
     out = {"rota": tipo, "degrau": degrau, "por_que": por_que,
-           "pela_complexidade": destino(de, complexidade, cfg),
+           "pela_complexidade": destino(de, complexidade, cfg, final),
            "idade_cota_claude_min": None if idade is None else round(idade, 1)}
+    if tipo == "debate":
+        out["desempate"] = desempatador(de, cfg, estado, idade)[0]
     if tipo == "externo":
         cand, fora = escolher_externo(estado, cfg, instalado)
         out["externo"] = cand and {k: cand[k] for k in ("ia", "modelo") if k in cand}
@@ -359,21 +408,24 @@ def main(argv):
     ap.add_argument("--pergunta", required=True, help='arquivo .md, ou "-" para ler da entrada padrão')
     ap.add_argument("--de", required=True, choices=NIVEIS + ("externo",))
     ap.add_argument("--complexidade", required=True, choices=COMPLEXIDADES)
+    ap.add_argument("--confirmacao-final", action="store_true",
+                    help="uma única rodada final de confirmação pelo Fable (mudança crítica); sem cota, o debate")
     ap.add_argument("--ver", action="store_true", help="mostra o degrau que responderia agora, sem chamar ninguém")
     a = ap.parse_args(argv)
     try:
         pasta = delegar.validar_pasta(a.pasta)
         cfg = config(delegar.ler_roteamento())
         if a.ver:
-            print(json.dumps(previa(a.de, a.complexidade, cfg, cotas.todas(), _idade_cota_claude(), clis.instalado),
+            print(json.dumps(previa(a.de, a.complexidade, cfg, cotas.todas(), _idade_cota_claude(), clis.instalado,
+                                    a.confirmacao_final),
                              ensure_ascii=False))
             return 0
-        res = escada(pasta, ler_pergunta(a.pergunta), a.de, a.complexidade)
+        res = escada(pasta, ler_pergunta(a.pergunta), a.de, a.complexidade, final=a.confirmacao_final)
     except (ErroDeUso, delegar.ErroDeUso, OSError) as e:
         print(json.dumps({"status": "erro_de_uso", "motivo": str(e)}, ensure_ascii=False))
         return 2
     curto = {k: res.get(k) for k in ("status", "cadeia", "nivel", "degrau", "ia", "modelo", "veredito", "confianca",
-                                     "por_que", "motivo", "registro")}
+                                     "por_que", "motivo", "registro", "debate")}
     curto["resposta"] = (res.get("resposta") or "")[-6000:]
     curto["caminho"] = res.get("caminho")
     print(json.dumps(curto, ensure_ascii=False))

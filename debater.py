@@ -47,9 +47,15 @@ DEBATE_PADRAO = {
     ],
 }
 
+# Revisor só acha (medido em 10/12/2026, bench/revisao): achar sem escrever a correção deu a mesma qualidade e custou
+# menos; quem corrige é outro (o Codex, pelo delegar.py), e o código proposto no achado só alonga a resposta.
+SO_ACHA = ("Aponte cada defeito com arquivo:linha, o que quebra e em que cenário; não escreva o código da correção "
+           "(quem corrige é outro).")
+
 PEDIDO_DEBATE = """Você participa de um debate técnico entre modelos de IA de empresas diferentes. Quem pergunta é o
 revisor de uma mudança (outra IA), que quer uma conclusão definitiva e bem fundamentada. Seja adversarial: procure o
 que está errado, confira no código (arquivo:linha), não concorde por educação e não invente o que não conferiu.
+{so_acha}
 
 PERGUNTA DO REVISOR:
 {pergunta}
@@ -140,7 +146,7 @@ def _chamar(amb, pasta, reg, ident, rodada, p, pergunta, anteriores, prazo_s):
     cand = p.escolhido
     nome = f"debate-{ident}-r{rodada}-{cand['ia']}.md"
     arq = pasta / ".orquestrador" / nome
-    corpo = PEDIDO_DEBATE.format(pergunta=pergunta, anteriores=ANTERIORES.format(blocos=_blocos(anteriores)) if anteriores else "")
+    corpo = PEDIDO_DEBATE.format(pergunta=pergunta, so_acha=SO_ACHA, anteriores=ANTERIORES.format(blocos=_blocos(anteriores)) if anteriores else "")
     arq.write_text(delegar.PREAMBULO.format(pasta=pasta, skills=delegar.SKILLS.as_posix(), modo=delegar.MODO_LEITURA)
                    + corpo, encoding="utf-8")
     try:
