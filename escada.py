@@ -23,7 +23,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -140,6 +139,21 @@ def destino(de, complexidade, cfg):
     if de in RANK:
         alvo = max(alvo, RANK[de] + 1)
     return "debate" if alvo >= len(NIVEIS) else NIVEIS[alvo]
+
+
+def rotear(de, complexidade, cfg, estado, idade):
+    """(tipo, degrau Claude ou None, por quê): "claude" no degrau da complexidade, "externo" no lugar do Opus sem cota
+    da Anthropic, "debate" acima do Fable ou no lugar dele sem cota (a não ser que quem pediu esteja abaixo do Opus e o
+    Opus ainda tenha cota: aí o Opus responde)."""
+    alvo = destino(de, complexidade, cfg)
+    if alvo == "debate":
+        return "debate", None, f"complexidade {complexidade}, pedido de {de}: acima do Fable"
+    motivo = claude_bloqueado(alvo, estado, idade, cfg)
+    if not motivo:
+        return "claude", alvo, f"complexidade {complexidade}, pedido de {de}"
+    if alvo == "fable" and RANK.get(de, -1) < RANK["opus"] and not claude_bloqueado("opus", estado, idade, cfg):
+        return "claude", "opus", f"fable: {motivo}; o Opus ainda tem cota"
+    return ("debate" if alvo == "fable" else "externo"), None, motivo
 
 
 def escolher_externo(estado, cfg, instalado):
@@ -283,21 +297,16 @@ def escada(pasta, pergunta, de, complexidade, amb=None):
     if feitas >= cfg["chamadas_max"]:
         return {"status": "teto", "motivo": f"{feitas} chamadas na cadeia, teto de {cfg['chamadas_max']}",
                 "cadeia": cad.id}
-    alvo = destino(de, complexidade, cfg)
     estado = amb.cotas()
     idade = amb.idade_cota_min() if callable(amb.idade_cota_min) else _idade_cota_claude()
-    motivo = nota = None
-    if alvo in ("opus", "fable"):
-        motivo = claude_bloqueado(alvo, estado, idade, cfg)
-        if motivo and alvo == "fable" and RANK.get(de, -1) < RANK["opus"] and not claude_bloqueado("opus", estado, idade, cfg):
-            alvo, nota, motivo = "opus", f"fable: {motivo}; o Opus ainda tem cota", None
-    if alvo == "debate" or (alvo == "fable" and motivo):
+    tipo, alvo, por_que = rotear(de, complexidade, cfg, estado, idade)
+    if tipo == "debate":
         r = degrau_debate(amb, cad, pasta, pergunta)
-    elif alvo == "opus" and motivo:
+    elif tipo == "externo":
         r = degrau_externo(amb, cad, pasta, pergunta, cfg, estado)
     else:
         r = degrau_claude(amb, cad, alvo, de, pasta, pergunta, cfg)
-    r["por_que"] = motivo or nota or f"complexidade {complexidade}, pedido de {de}"
+    r["por_que"] = por_que
     total = cad.anotar({k: r.get(k) for k in ("degrau", "ia", "modelo", "status", "segundos", "veredito", "confianca",
                                               "por_que")} | {"de": de, "nivel": cad.nivel})
     with (delegar.REGISTRO / "delegacoes.jsonl").open("a", encoding="utf-8") as f:
