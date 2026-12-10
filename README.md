@@ -37,6 +37,10 @@ implementing a task spent about **US$ 0.79** of Claude usage; delegating it and 
   other subscriptions (Codex `gpt-6.2-astra`, Gemini `gemini-4-carbon-medium`), read-only, and lets them answer each
   other until they agree or hit the round cap. Each frontier model has stricter quota limits of its own and falls
   back to the cheaper model of the same AI when its window is tight; the reviewer still decides on the evidence.
+- **Review ladder.** Haiku, Sonnet, Opus and Fable ask a stronger rung for a review only when the work needs it
+  (`escada.py`): medium and high complexity go straight to Opus, critical straight to Fable, and Fable to the debate.
+  When the Anthropic quota is tight, Opus is replaced by a frontier model of another AI and Fable by the debate. Each
+  Claude rung runs headless, read-only, without hooks or saved session, with depth and call caps per chain.
 - **Works with what you have.** Any subset of the three CLIs is fine; a missing one is skipped.
 
 ## Install

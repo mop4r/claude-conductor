@@ -1,0 +1,199 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import delegar  # noqa: E402
+import escada  # noqa: E402
+
+ROT = {"escada": {"chamadas_max": 6, "profundidade_max": 4, "cota_velha_min": 30,
+                  "prazo_s": {"opus": 60, "fable": 60, "externo": 60},
+                  "externo": [{"ia": "codex", "modelo": "astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+                              {"ia": "gemini", "modelo": "carbon", "esforco": None, "limite_5h": 55, "folga_minima": -10},
+                              {"ia": "codex", "modelo": "sol", "esforco": "medium"}]},
+       "debate": {"participantes": [], "rodadas": 1, "rodadas_max": 1, "prazo_s": 60, "limite_5h": 80, "folga_minima": -25}}
+
+
+def cota(ia, u5=None, u7=None, folga=None):
+    return {"ia": ia, "usado_5h": u5, "usado_7d": u7, "folga_semana": folga}
+
+
+CLAUDE_BOM = cota("claude-code", 20, 30, 10)
+OUTRAS_BOAS = [cota("codex", 10, 20, 5), cota("gemini", 10, 20, 5)]
+
+
+def resposta_claude(texto):
+    return json.dumps({"type": "result", "result": texto, "is_error": False})
+
+
+def resposta_codex(texto):
+    return json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": texto}})
+
+
+class Falsos:
+    """Degraus falsos: guardam quem foi chamado, com que modelo e que ambiente."""
+
+    def __init__(self, claude_txt="análise\nVEREDITO: seguro\nCONFIANCA: alta",
+                 externo_txt="análise externa\nVEREDITO: inseguro\nCONFIANCA: media"):
+        self.claude = []
+        self.externo = []
+        self.debates = []
+        self.claude_txt = claude_txt
+        self.externo_txt = externo_txt
+
+    def rodar_claude(self, cmd, prompt, cwd, prazo, env):
+        modelo = cmd[cmd.index("--model") + 1]
+        pedido = Path(prompt.split("Leia o arquivo ")[1].split(" e faça")[0]).read_text(encoding="utf-8")
+        self.claude.append({"modelo": modelo, "cmd": cmd, "env": env, "pedido": pedido})
+        return 0, resposta_claude(self.claude_txt), 1.0
+
+    def rodar_cli(self, cmd, modo, prompt, cwd, prazo, env):
+        self.externo.append({"cmd": cmd})
+        return 0, resposta_codex(self.externo_txt), 1.0
+
+    def debate(self, pasta, pergunta, rodadas, amb):
+        self.debates.append(pergunta)
+        return {"status": "consenso", "registro": "x", "fora": [],
+                "rodadas": [{"rodada": 2, "respostas": [
+                    {"ia": "codex", "modelo": "astra", "status": "ok", "veredito": "inseguro", "resposta": "a"},
+                    {"ia": "gemini", "modelo": "carbon", "status": "ok", "veredito": "inseguro", "resposta": "c"}]}]}
+
+
+class Escada(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pasta = Path(self.tmp.name) / "proj"
+        self.pasta.mkdir()
+        (self.pasta / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self.reg_antigo = delegar.REGISTRO
+        delegar.REGISTRO = Path(self.tmp.name) / "registro"
+        delegar.REGISTRO.mkdir()
+
+    def tearDown(self):
+        delegar.REGISTRO = self.reg_antigo
+        self.tmp.cleanup()
+
+    def rodar(self, de, complexidade, claude=CLAUDE_BOM, outras=None, idade=1.0, env=None, falsos=None):
+        f = falsos or Falsos()
+        estado = ([claude] if claude else []) + (outras if outras is not None else OUTRAS_BOAS)
+        amb = escada.Ambiente(rot=ROT, cotas=lambda: estado, idade_cota_min=lambda: idade, rodar_claude=f.rodar_claude,
+                              rodar_cli=f.rodar_cli, debate=f.debate, instalado=lambda _ia: True,
+                              agora=lambda: 1796700000.0, env=env if env is not None else {})
+        return escada.escada(self.pasta, "A trava é segura?", de, complexidade, amb), f
+
+    # ---------------------------------------------------------------- roteamento
+    def test_haiku_media_pula_o_sonnet_e_vai_direto_ao_opus(self):
+        res, f = self.rodar("haiku", "media")
+        self.assertEqual(res["degrau"], "opus")
+        self.assertEqual([c["modelo"] for c in f.claude], ["opus"])
+        self.assertEqual(res["veredito"], "seguro")
+        self.assertEqual(res["confianca"], "alta")
+
+    def test_haiku_critica_vai_direto_ao_fable(self):
+        res, f = self.rodar("haiku", "critica")
+        self.assertEqual([c["modelo"] for c in f.claude], ["fable"])
+
+    def test_opus_sobe_para_o_fable_e_o_fable_para_o_debate(self):
+        res, f = self.rodar("opus", "media")
+        self.assertEqual(res["degrau"], "fable", "quem já está no degrau sobe um, mesmo com complexidade média")
+        res2, f2 = self.rodar("fable", "critica")
+        self.assertEqual(res2["degrau"], "debate")
+        self.assertEqual(f2.claude, [])
+        self.assertEqual(res2["status"], "consenso")
+
+    def test_nunca_desce(self):
+        res, f = self.rodar("fable", "media")
+        self.assertEqual(res["degrau"], "debate")
+
+    # ---------------------------------------------------------------- cota da Anthropic
+    def test_sem_cota_da_anthropic_o_opus_vira_o_modelo_de_ponta_de_outra_ia(self):
+        res, f = self.rodar("haiku", "alta", claude=cota("claude-code", 90, 40, 10))
+        self.assertEqual(res["degrau"], "externo")
+        self.assertEqual(res["modelo"], "astra")
+        self.assertEqual(f.claude, [])
+        self.assertIn("5 h", res["por_que"])
+        self.assertIn("read-only", f.externo[0]["cmd"])
+
+    def test_sem_cota_da_anthropic_o_fable_vira_o_debate_direto(self):
+        # Claude em 75%: o Fable (limite 70) não cabe, e quem pediu já é o Opus: vai direto ao debate entre as outras IAs
+        res, f = self.rodar("opus", "critica", claude=cota("claude-code", 75, 40, 10))
+        self.assertEqual(res["degrau"], "debate")
+        self.assertEqual(f.claude, [])
+
+    def test_fable_sem_cota_mas_opus_com_cota_e_quem_pediu_e_o_haiku_vai_ao_opus(self):
+        res, f = self.rodar("haiku", "critica", claude=cota("claude-code", 75, 40, 10))
+        self.assertEqual(res["degrau"], "opus")
+        self.assertIn("o Opus ainda tem cota", res["por_que"])
+
+    def test_externo_respeita_a_cota_de_cada_ia_e_cai_para_o_seguinte(self):
+        res, f = self.rodar("haiku", "alta", claude=cota("claude-code", 95, 40, 10),
+                            outras=[cota("codex", 70, 30, 5), cota("gemini", 10, 20, 5)])
+        self.assertEqual(res["modelo"], "carbon", "Codex acima do limite do Astra; o Carbon tem cota")
+
+    def test_leitura_de_cota_velha_nao_bloqueia_o_claude(self):
+        res, f = self.rodar("haiku", "alta", claude=cota("claude-code", 99, 99, -90), idade=240)
+        self.assertEqual(res["degrau"], "opus", "cota lida há 4 h é desconhecida, não 'cheia'")
+
+    # ---------------------------------------------------------------- cadeia e tetos
+    def test_cadeia_e_nivel_passam_para_o_degrau_seguinte(self):
+        res, f = self.rodar("haiku", "media", env={"ESCADA_CADEIA": "cadeia-teste-1", "ESCADA_NIVEL": "1"})
+        env = f.claude[0]["env"]
+        self.assertEqual(env["ESCADA_CADEIA"], "cadeia-teste-1")
+        self.assertEqual(env["ESCADA_NIVEL"], "2")
+        self.assertEqual(res["cadeia"], "cadeia-teste-1")
+
+    def test_profundidade_no_teto_recusa_sem_chamar_ninguem(self):
+        res, f = self.rodar("haiku", "media", env={"ESCADA_CADEIA": "cadeia-teste-2", "ESCADA_NIVEL": "4"})
+        self.assertEqual(res["status"], "teto")
+        self.assertEqual(f.claude, [])
+
+    def test_teto_de_chamadas_por_cadeia(self):
+        env = {"ESCADA_CADEIA": "cadeia-teste-3", "ESCADA_NIVEL": "0"}
+        for _ in range(6):
+            res, _f = self.rodar("haiku", "media", env=env)
+            self.assertEqual(res["status"], "ok")
+        res, f = self.rodar("haiku", "media", env=env)
+        self.assertEqual(res["status"], "teto")
+        self.assertEqual(f.claude, [])
+
+    def test_cadeia_invalida_e_recusada(self):
+        with self.assertRaises(escada.ErroDeUso):
+            self.rodar("haiku", "media", env={"ESCADA_CADEIA": "../../fora"})
+
+    # ---------------------------------------------------------------- degrau Claude
+    def test_degrau_claude_e_so_leitura_sem_ganchos_sem_persistencia(self):
+        res, f = self.rodar("haiku", "media")
+        cmd = f.claude[0]["cmd"]
+        for flag in ("--no-session-persistence", "--setting-sources", "dontAsk"):
+            self.assertIn(flag, cmd)
+        permitidas = cmd[cmd.index("--allowedTools") + 1:cmd.index("--add-dir")]
+        self.assertEqual(permitidas, ["Read", "Grep", "Glob", "Bash(py -3 -I escada.py:*)"])
+        self.assertNotIn("Write", " ".join(cmd))
+        self.assertIn("A trava é segura?", f.claude[0]["pedido"])
+        self.assertIn("--de opus", f.claude[0]["pedido"], "o degrau sabe como subir, com o nome dele")
+
+    def test_caminho_da_cadeia_fica_registrado(self):
+        env = {"ESCADA_CADEIA": "cadeia-teste-4", "ESCADA_NIVEL": "0"}
+        self.rodar("haiku", "media", env=env)
+        res, _ = self.rodar("opus", "critica", env={**env, "ESCADA_NIVEL": "1"})
+        self.assertEqual([p["degrau"] for p in res["caminho"]], ["opus", "fable"])
+        linhas = (delegar.REGISTRO / "delegacoes.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(all(json.loads(x)["tipo"] == "escada" for x in linhas))
+
+    def test_resposta_sem_fecho_nao_inventa_veredito(self):
+        res, _ = self.rodar("haiku", "media", falsos=Falsos(claude_txt="só texto, sem as duas linhas"))
+        self.assertIsNone(res["veredito"])
+        self.assertIsNone(res["confianca"])
+
+
+class Fecho(unittest.TestCase):
+    def test_le_veredito_e_confianca_com_acento_e_negrito(self):
+        self.assertEqual(escada.ler_fecho("x\n**VEREDITO:** ok\n**CONFIANÇA:** média"), ("ok", "media"))
+        self.assertEqual(escada.ler_fecho("VEREDITO: a\nCONFIANCA: alta"), ("a", "alta"))
+
+
+if __name__ == "__main__":
+    unittest.main()

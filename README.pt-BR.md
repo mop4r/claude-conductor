@@ -37,6 +37,10 @@ gastou cerca de **US$ 0,07**, com a mesma qualidade vinda do Codex `gpt-6.2-sol`
   outras assinaturas (Codex `gpt-6.2-astra`, Gemini `gemini-4-carbon-medium`), só leitura, e deixa um responder ao
   outro até concordarem ou chegarem ao teto de rodadas. Cada modelo de ponta tem limite de cota próprio, mais apertado,
   e cai para o modelo mais barato da mesma IA quando a janela está apertada; quem decide pela evidência é o revisor.
+- **Escada de revisão.** Haiku, Sonnet, Opus e Fable pedem revisão a um degrau acima só quando o trabalho precisa
+  (`escada.py`): complexidade média e alta vão direto ao Opus, crítica direto ao Fable, e o Fable vai ao debate. Com
+  a cota da Anthropic apertada, o Opus dá lugar a um modelo de ponta de outra IA e o Fable ao debate. Cada degrau
+  Claude roda sem tela, só leitura, sem ganchos nem conversa gravada, com teto de profundidade e de chamadas.
 - **Funciona com o que você tem.** Qualquer combinação dos três CLIs serve; o que faltar é pulado.
 
 ## Instalar

@@ -3,6 +3,22 @@
   "limite_5h": 80,
   "folga_minima": -25,
   "prazo_s": {"pesado": 2400, "medio": 1500, "simples": 900, "revisao": 900},
+  "escada": {
+    "_leia": "escada.py: the review ladder. complexidade = which rung answers first (rungs can be skipped). claude = the Anthropic quota limits of each Claude rung (one subscription for all four; the more expensive rung needs more headroom). externo = who plays the Opus rung when the Anthropic quota is tight, frontier first, each within its own limits. A Claude quota reading older than cota_velha_min counts as unknown.",
+    "complexidade": {"media": "opus", "alta": "opus", "critica": "fable"},
+    "claude": {"opus": {"limite_5h": 85, "folga_minima": -20}, "fable": {"limite_5h": 70, "folga_minima": -10}},
+    "cota_velha_min": 30,
+    "profundidade_max": 4,
+    "chamadas_max": 6,
+    "prazo_s": {"opus": 1500, "fable": 2400, "externo": 1500},
+    "externo": [
+      {"ia": "codex", "modelo": "gpt-6.2-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+      {"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": null, "limite_5h": 55, "folga_minima": -10},
+      {"ia": "gemini", "modelo": "gemini-4-neon-high", "esforco": null, "limite_5h": 50, "folga_minima": -5},
+      {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},
+      {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}
+    ]
+  },
   "debate": {
     "_leia": "debater.py: the reviewer (Fable) asks frontier models of the other AIs for a second opinion and they debate until consensus or the round cap. Each slot lists the frontier model first and the cheaper fallback of the same AI after it. The frontier model carries its own stricter quota limits (it eats more of the same subscription window: one Carbon task used ~28% of Gemini's 5 h); the fallback uses the general ones. A slot whose every model is held back only by a low weekly headroom still runs its cheapest model as a last resort.",
     "limite_5h": 80,

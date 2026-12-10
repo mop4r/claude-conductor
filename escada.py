@@ -1,0 +1,352 @@
+"""Escada de revisão: um modelo mais barato pede a revisão a um mais forte, subindo só o necessário.
+
+Uso, de dentro de qualquer sessão (Haiku, Sonnet, Opus, Fable):
+    py -3 -I <esta pasta>/escada.py --pasta <código> --de <haiku|sonnet|opus|fable> --complexidade <media|alta|critica>
+        --pergunta <arquivo.md | ->        (com "-", a pergunta vem pela entrada padrão)
+
+1. O degrau de destino sai da complexidade, pulando degraus quando vale: média e alta vão direto ao Opus, crítica
+   direto ao Fable; quem já está no degrau sobe um. Do Fable, o próximo é o debate entre os modelos de ponta das
+   outras IAs (`debater.py`). Nunca desce.
+2. Cota da Anthropic primeiro: cada degrau Claude tem o seu limite (o Fable, mais caro, o mais apertado). Sem cota, o
+   Opus vira um revisor de ponta de outra IA (Codex Astra, Gemini Carbon ou Neon, conforme a cota de cada um) e o
+   Fable vira o debate direto entre Gemini e Codex. Leitura de cota velha (a barra de status não roda sem tela) conta
+   como desconhecida.
+3. O degrau Claude roda sem tela, só leitura (lê, procura; o único comando permitido é este script, para subir mais
+   um degrau se ele mesmo não tiver confiança), sem gravar a conversa e sem os ganchos do usuário.
+4. Uma cadeia (ESCADA_CADEIA) atravessa todas as chamadas, com teto de profundidade e de chamadas; tudo fica em
+   `registro/<cadeia>/`.
+
+Saída: JSON com o degrau que respondeu, o veredito, a confiança, a resposta e o caminho da cadeia."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI))
+import clis  # noqa: E402
+import cotas  # noqa: E402
+import debater  # noqa: E402
+import delegar  # noqa: E402
+
+NIVEIS = ("haiku", "sonnet", "opus", "fable")
+RANK = {n: i for i, n in enumerate(NIVEIS)}
+COMPLEXIDADES = ("media", "alta", "critica")
+PERGUNTA_MAX = 60_000
+
+ESCADA_PADRAO = {
+    "complexidade": {"media": "opus", "alta": "opus", "critica": "fable"},
+    # a cota é do plano da Anthropic, uma só para os quatro; o degrau mais caro exige mais folga
+    "claude": {"opus": {"limite_5h": 85, "folga_minima": -20}, "fable": {"limite_5h": 70, "folga_minima": -10}},
+    "cota_velha_min": 30,
+    "profundidade_max": 4,
+    "chamadas_max": 6,
+    "prazo_s": {"opus": 1500, "fable": 2400, "externo": 1500},
+    # quem faz o papel do Opus quando falta cota da Anthropic: o primeiro com cota, de ponta primeiro
+    "externo": [
+        {"ia": "codex", "modelo": "gpt-6.2-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+        {"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": None, "limite_5h": 55, "folga_minima": -10},
+        {"ia": "gemini", "modelo": "gemini-4-neon-high", "esforco": None, "limite_5h": 50, "folga_minima": -5},
+        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},
+        {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": None},
+    ],
+}
+
+PEDIDO_CLAUDE = """Você é o degrau {modelo} da escada de revisão (cadeia {cadeia}, nível {nivel}). Quem pediu: {de}.
+Responda à pergunta abaixo com evidência conferida por você no código, em {pasta} (só leitura: Read, Grep, Glob).
+Seja adversarial e preciso: confira antes de afirmar; não concorde por educação.
+
+Subir mais um degrau (uma vez, no máximo): só se, depois de investigar, a sua confiança não for alta E a questão for de
+risco (concorrência, dado perdido ou errado, produção, segurança, dinheiro). Para subir, rode exatamente:
+    py -3 -I escada.py --pasta "{pasta}" --de {modelo} --complexidade critica --pergunta - <<'FIM'
+    <a pergunta original, o que você já conferiu (arquivo:linha) e a dúvida exata>
+    FIM
+e trate a resposta como evidência a conferir, não como verdade. {sobre_o_topo}
+
+Termine com exatamente duas linhas:
+VEREDITO: <a sua conclusão em uma frase>
+CONFIANCA: <alta | media | baixa>
+
+PERGUNTA:
+{pergunta}
+"""
+SOBRE_O_TOPO = {
+    "opus": "Acima de você está o Fable.",
+    "fable": "Você é o último degrau Claude: acima está o debate entre os modelos de ponta do Codex e do Gemini.",
+}
+
+PEDIDO_EXTERNO = """Você está fazendo a revisão que normalmente seria do Claude Opus (a cota da Anthropic está baixa).
+Responda à pergunta com evidência conferida no código (arquivo:linha). Seja adversarial e preciso.
+Termine com exatamente duas linhas:
+VEREDITO: <a sua conclusão em uma frase>
+CONFIANCA: <alta | media | baixa>
+
+PERGUNTA:
+{pergunta}
+"""
+
+VEREDITO = debater.VEREDITO
+CONFIANCA = re.compile(r"^\s*\**\s*CONFIAN[CÇ]A\s*\**\s*:\s*\**\s*(alta|m[eé]dia|baixa)\b", re.IGNORECASE | re.MULTILINE)
+
+
+class ErroDeUso(Exception):
+    pass
+
+
+@dataclass
+class Ambiente:
+    """O que vem de fora e o teste troca."""
+    rot: dict = None
+    cotas: object = cotas.todas
+    idade_cota_min: object = None          # minutos desde a última leitura da cota do Claude (None = desconhecida)
+    rodar_claude: object = None            # (cmd, prompt, cwd, prazo_s, env) -> (codigo, saida, segundos)
+    rodar_cli: object = clis.rodar
+    debate: object = debater.debater
+    instalado: object = clis.instalado
+    agora: object = time.time
+    env: dict = None
+
+
+def config(rot):
+    return {**ESCADA_PADRAO, **(rot or {}).get("escada", {})}
+
+
+def _idade_cota_claude():
+    try:
+        return (time.time() - os.path.getmtime(cotas.USO_CLAUDE)) / 60
+    except (OSError, AttributeError):
+        return None
+
+
+def claude_bloqueado(modelo, estado, idade_min, cfg):
+    """Motivo para não usar o degrau Claude agora, ou None. Leitura velha ou ausente: desconhecida, não bloqueia."""
+    if idade_min is None or idade_min > cfg["cota_velha_min"]:
+        return None
+    c = next((x for x in estado if x.get("ia") == "claude-code"), None)
+    lim = cfg["claude"].get(modelo, {})
+    return delegar._motivo_fora(c, lim.get("limite_5h", 85), lim.get("folga_minima", -20))
+
+
+def destino(de, complexidade, cfg):
+    """O degrau que deve responder: o da complexidade, ou um acima de quem pediu; acima do Fable, o debate."""
+    alvo = RANK[cfg["complexidade"][complexidade]]
+    if de in RANK:
+        alvo = max(alvo, RANK[de] + 1)
+    return "debate" if alvo >= len(NIVEIS) else NIVEIS[alvo]
+
+
+def escolher_externo(estado, cfg, instalado):
+    """O revisor de outra IA que faz o papel do Opus: o primeiro da lista com cota e CLI. Devolve (candidato, fora)."""
+    por_ia = {c["ia"]: c for c in estado}
+    fora = []
+    for cand in cfg["externo"]:
+        if not instalado(cand["ia"]):
+            fora.append({**cand, "motivo": "CLI não instalado"})
+            continue
+        motivo = delegar._motivo_fora(por_ia.get(cand["ia"]), cand.get("limite_5h", 80), cand.get("folga_minima", -25))
+        if motivo is None:
+            return cand, fora
+        fora.append({**cand, "motivo": motivo})
+    return None, fora
+
+
+def ler_fecho(texto):
+    v = VEREDITO.findall(texto or "")
+    c = CONFIANCA.findall(texto or "")
+    conf = c[-1].lower().replace("é", "e") if c else None
+    return (v[-1].strip() if v else None), conf
+
+
+# ---------------------------------------------------------------- cadeia
+class Cadeia:
+    """O fio que atravessa as chamadas aninhadas: id, nível e a contagem de chamadas, em registro/<id>/."""
+
+    def __init__(self, env, agora):
+        self.id = env.get("ESCADA_CADEIA") or time.strftime("%Y%m%d-%H%M%S", time.localtime(agora())) + "-escada-" + \
+            hashlib.sha256(str(agora()).encode()).hexdigest()[:6]
+        if not re.fullmatch(r"[0-9A-Za-z-]{6,80}", self.id):
+            raise ErroDeUso("ESCADA_CADEIA inválida")
+        try:
+            self.nivel = int(env.get("ESCADA_NIVEL") or 0)
+        except ValueError as e:
+            raise ErroDeUso("ESCADA_NIVEL inválido") from e
+        self.dir = delegar.REGISTRO / self.id
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.arq = self.dir / "cadeia.json"
+
+    def ler(self):
+        try:
+            return json.loads(self.arq.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"chamadas": []}
+
+    def anotar(self, passo):
+        d = self.ler()
+        d["chamadas"].append(passo)
+        self.arq.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+        return len(d["chamadas"])
+
+    def env_filho(self, base):
+        return {**base, "ESCADA_CADEIA": self.id, "ESCADA_NIVEL": str(self.nivel + 1)}
+
+
+# ---------------------------------------------------------------- degraus
+def comando_claude(modelo, pasta):
+    """Só leitura: ler e procurar no código; o único comando é esta escada, para subir mais um degrau."""
+    exe = shutil.which("claude") or "claude"
+    return [exe, "-p", "--model", modelo, "--setting-sources", "project", "--no-session-persistence",
+            "--output-format", "json", "--permission-mode", "dontAsk",
+            "--allowedTools", "Read", "Grep", "Glob", "Bash(py -3 -I escada.py:*)",
+            "--add-dir", str(pasta)]
+
+
+def _rodar_claude_padrao(cmd, prompt, cwd, prazo_s, env):
+    return clis.rodar(cmd, "arg", prompt, cwd, prazo_s, env)
+
+
+def degrau_claude(amb, cad, modelo, de, pasta, pergunta, cfg):
+    n = len(cad.ler()["chamadas"]) + 1
+    pedido = cad.dir / f"pedido-{n}-{modelo}.md"
+    pedido.write_text(PEDIDO_CLAUDE.format(modelo=modelo, cadeia=cad.id, nivel=cad.nivel, de=de, pasta=pasta,
+                                           sobre_o_topo=SOBRE_O_TOPO.get(modelo, ""), pergunta=pergunta),
+                      encoding="utf-8")
+    instrucao = f"Leia o arquivo {pedido.as_posix()} e faça exatamente o que ele pede."
+    rodar = amb.rodar_claude or _rodar_claude_padrao
+    codigo, saida, seg = rodar(comando_claude(modelo, pasta), instrucao, AQUI, cfg["prazo_s"].get(modelo, 1500),
+                               cad.env_filho(amb.env if amb.env is not None else dict(os.environ)))
+    (cad.dir / f"saida-{n}-{modelo}.json").write_text(saida, encoding="utf-8")
+    texto = ""
+    for ev in clis.objetos_json(saida):
+        if isinstance(ev.get("result"), str):
+            texto = ev["result"]
+    veredito, conf = ler_fecho(texto)
+    status = "ok" if codigo == 0 and texto.strip() else ("prazo" if codigo == -9 else "falhou")
+    return {"degrau": modelo, "ia": "claude", "status": status, "segundos": round(seg), "veredito": veredito,
+            "confianca": conf, "resposta": texto}
+
+
+def degrau_externo(amb, cad, pasta, pergunta, cfg, estado):
+    cand, fora = escolher_externo(estado, cfg, amb.instalado)
+    if cand is None:
+        return {"degrau": "externo", "status": "sem_ia", "fora": fora}
+    n = len(cad.ler()["chamadas"]) + 1
+    with delegar.Trava(pasta, cfg["prazo_s"]["externo"]):
+        nome = f"escada-{cad.id}-{n}.md"
+        arq = pasta / ".orquestrador" / nome
+        arq.write_text(delegar.PREAMBULO.format(pasta=pasta, skills=delegar.SKILLS.as_posix(), modo=delegar.MODO_LEITURA)
+                       + PEDIDO_EXTERNO.format(pergunta=pergunta), encoding="utf-8")
+        try:
+            antes = delegar.fotografia(pasta)
+            cmd, modo = clis.comando(cand["ia"], cand["modelo"], cand.get("esforco"), pasta, so_leitura=True)
+            codigo, saida, seg = amb.rodar_cli(cmd, modo, f"{clis.MARCA} Leia o arquivo .orquestrador/{nome} desta "
+                                               "pasta e faça exatamente o que ele pede.", pasta, cfg["prazo_s"]["externo"],
+                                               {"ORQUESTRADOR": "1"})
+            mexidos = delegar.mudados(antes, delegar.fotografia(pasta))
+        finally:
+            arq.unlink(missing_ok=True)
+    (cad.dir / f"saida-{n}-{cand['ia']}.txt").write_text(saida, encoding="utf-8")
+    texto, uso = clis.ler_resposta(saida)
+    veredito, conf = ler_fecho(texto)
+    status = "mexeu_em_leitura" if mexidos else ("ok" if codigo == 0 and texto.strip() else "falhou")
+    return {"degrau": "externo", "ia": cand["ia"], "modelo": cand["modelo"], "status": status, "segundos": round(seg),
+            "veredito": veredito, "confianca": conf, "resposta": texto, "fora": fora, "uso": uso}
+
+
+def degrau_debate(amb, cad, pasta, pergunta):
+    res = amb.debate(pasta, pergunta, None, debater.Ambiente(rot=amb.rot, cotas=amb.cotas, rodar=amb.rodar_cli,
+                                                             agora=amb.agora, instalado=amb.instalado))
+    ultima = res["rodadas"][-1]["respostas"] if res.get("rodadas") else []
+    vereditos = [f"{r['modelo']}: {r.get('veredito')}" for r in ultima if r.get("status") == "ok"]
+    texto = "\n\n".join(f"--- {r['ia']} / {r['modelo']} ---\n{(r.get('resposta') or '')[-4000:]}" for r in ultima)
+    return {"degrau": "debate", "status": res["status"], "veredito": " | ".join(vereditos) or None,
+            "confianca": "alta" if res["status"] == "consenso" else "media", "resposta": texto,
+            "registro": res.get("registro"), "fora": res.get("fora")}
+
+
+# ---------------------------------------------------------------- escada
+def escada(pasta, pergunta, de, complexidade, amb=None):
+    amb = amb or Ambiente()
+    cfg = config(amb.rot if amb.rot is not None else delegar.ler_roteamento())
+    env = amb.env if amb.env is not None else dict(os.environ)
+    cad = Cadeia(env, amb.agora)
+    if cad.nivel >= cfg["profundidade_max"]:
+        return {"status": "teto", "motivo": f"profundidade {cad.nivel} no teto de {cfg['profundidade_max']}",
+                "cadeia": cad.id}
+    feitas = len(cad.ler()["chamadas"])
+    if feitas >= cfg["chamadas_max"]:
+        return {"status": "teto", "motivo": f"{feitas} chamadas na cadeia, teto de {cfg['chamadas_max']}",
+                "cadeia": cad.id}
+    alvo = destino(de, complexidade, cfg)
+    estado = amb.cotas()
+    idade = amb.idade_cota_min() if callable(amb.idade_cota_min) else _idade_cota_claude()
+    motivo = nota = None
+    if alvo in ("opus", "fable"):
+        motivo = claude_bloqueado(alvo, estado, idade, cfg)
+        if motivo and alvo == "fable" and RANK.get(de, -1) < RANK["opus"] and not claude_bloqueado("opus", estado, idade, cfg):
+            alvo, nota, motivo = "opus", f"fable: {motivo}; o Opus ainda tem cota", None
+    if alvo == "debate" or (alvo == "fable" and motivo):
+        r = degrau_debate(amb, cad, pasta, pergunta)
+    elif alvo == "opus" and motivo:
+        r = degrau_externo(amb, cad, pasta, pergunta, cfg, estado)
+    else:
+        r = degrau_claude(amb, cad, alvo, de, pasta, pergunta, cfg)
+    r["por_que"] = motivo or nota or f"complexidade {complexidade}, pedido de {de}"
+    total = cad.anotar({k: r.get(k) for k in ("degrau", "ia", "modelo", "status", "segundos", "veredito", "confianca",
+                                              "por_que")} | {"de": de, "nivel": cad.nivel})
+    with (delegar.REGISTRO / "delegacoes.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": cad.id, "tipo": "escada", "de": de, "degrau": r.get("degrau"), "modelo": r.get("modelo"),
+                            "status": r.get("status"), "segundos": r.get("segundos")}, ensure_ascii=False) + "\n")
+    return {"status": r["status"], "cadeia": cad.id, "nivel": cad.nivel, "chamadas_na_cadeia": total, **r,
+            "caminho": cad.ler()["chamadas"]}
+
+
+def ler_pergunta(arg):
+    texto = sys.stdin.read() if arg == "-" else Path(arg).read_text(encoding="utf-8")
+    texto = (texto or "").strip()
+    if not texto or len(texto) > PERGUNTA_MAX:
+        raise ErroDeUso(f"pergunta vazia ou maior que {PERGUNTA_MAX} caracteres")
+    return texto
+
+
+def main(argv):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--pasta", required=True)
+    ap.add_argument("--pergunta", required=True, help='arquivo .md, ou "-" para ler da entrada padrão')
+    ap.add_argument("--de", required=True, choices=NIVEIS + ("externo",))
+    ap.add_argument("--complexidade", required=True, choices=COMPLEXIDADES)
+    ap.add_argument("--ver", action="store_true", help="mostra o degrau que responderia agora, sem chamar ninguém")
+    a = ap.parse_args(argv)
+    try:
+        pasta = delegar.validar_pasta(a.pasta)
+        cfg = config(delegar.ler_roteamento())
+        if a.ver:
+            alvo = destino(a.de, a.complexidade, cfg)
+            estado, idade = cotas.todas(), _idade_cota_claude()
+            print(json.dumps({"destino": alvo, "cota_claude": claude_bloqueado(alvo, estado, idade, cfg) if alvo in RANK else None,
+                              "idade_cota_claude_min": None if idade is None else round(idade, 1)}, ensure_ascii=False))
+            return 0
+        res = escada(pasta, ler_pergunta(a.pergunta), a.de, a.complexidade)
+    except (ErroDeUso, delegar.ErroDeUso, OSError) as e:
+        print(json.dumps({"status": "erro_de_uso", "motivo": str(e)}, ensure_ascii=False))
+        return 2
+    curto = {k: res.get(k) for k in ("status", "cadeia", "nivel", "degrau", "ia", "modelo", "veredito", "confianca",
+                                     "por_que", "motivo", "registro")}
+    curto["resposta"] = (res.get("resposta") or "")[-6000:]
+    curto["caminho"] = res.get("caminho")
+    print(json.dumps(curto, ensure_ascii=False))
+    return 0 if res.get("status") in ("ok", "consenso", "sem_consenso", "opiniao_unica") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

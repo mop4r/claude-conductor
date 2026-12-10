@@ -82,6 +82,31 @@ python -I <this skill>/debater.py --pasta <code folder> --pergunta <question.md>
 - **Launching a Fable reviewer:** say in its prompt that it may use `debater.py` (path, the rule above, the quota
   check) and that it must report which findings went to debate and the outcome.
 
+## Review ladder: cheaper models ask a stronger one only when they need it
+Haiku, Sonnet, Opus and Fable keep the delivery quality of the rung above by asking it for a review only when the work
+needs it, through `escada.py` (it is not a Claude subagent: it runs `claude -p` and the other AIs' CLIs):
+```
+py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fable> --complexidade <media|alta|critica> --pergunta <question.md | ->
+```
+- **Which rung:** `media` and `alta` go straight to Opus, `critica` straight to Fable (skipping rungs is safer than
+  climbing one by one); a caller already at or above that rung goes one up; from Fable, the next rung is the debate
+  (`debater.py`) between the frontier models of Codex and Gemini. It never goes down.
+- **Anthropic quota first:** each Claude rung has its own limit (`roteamento.json`, key `escada`; Fable, the most
+  expensive, the strictest). Without quota, the Opus rung becomes a frontier reviewer of another AI (Codex Astra,
+  Gemini Carbon or Neon, each within its own limit, then the cheaper fallbacks) and the Fable rung becomes the debate
+  straight away. A Claude quota reading older than 30 min counts as unknown (the status line does not run headless).
+- **A Claude rung** runs headless on the plan (no API key), without the user's hooks (`--setting-sources project`),
+  without saving the session, in `dontAsk` mode with only Read, Grep, Glob and this script allowed: it can read the
+  code and climb one more rung, never write. It ends with `VEREDITO:` and `CONFIANCA:`.
+- **Chain guards:** one chain id (`ESCADA_CADEIA`) through every nested call, depth cap 4, at most 6 calls per chain,
+  everything in `registro/<chain>/`.
+- **When to climb** (the rule in the global CLAUDE.md): before "done" on concurrency, transactions, money,
+  permissions, data that can be lost or duplicated, migrations, production, or code with a past incident; when the
+  root cause is uncertain; after two failed attempts at the same spot. Not for visual or text changes, or when an
+  executed proof already exists.
+- **The caller decides.** The answer is evidence to check, not an order; tell the user in one line that a review
+  happened and by whom.
+
 ## Never
 - Put a secrets folder, a `.env` or a token in the request; paste a secret into it.
 - Send the same folder to two AIs at once, or continue with another AI on top of a half-finished delivery.
