@@ -72,14 +72,27 @@ def ler_roteamento(caminho=AQUI / "roteamento.json"):
     return json.loads(Path(caminho).read_text(encoding="utf-8"))
 
 
-def _motivo_fora(cota, limite_5h, folga_min):
+def contas_trocaveis(rot):
+    """IAs em que o dono tem várias contas (roteamento.json, "contas_trocaveis"): o ritmo da semana não as segura, e a
+    janela ou a semana cheia pede a ele que troque de conta."""
+    return set((rot or {}).get("contas_trocaveis") or [])
+
+
+AVISO_TROCA = "; troque de conta (avise o dono: ele tem outras)"
+
+
+def _motivo_fora(cota, limite_5h, folga_min, trocaveis=None):
     """Por que a IA não deve receber a tarefa agora (texto), ou None. Sem leitura de cota: pode."""
     cota = cota or {}
     usado5, usado7, folga = cota.get("usado_5h"), cota.get("usado_7d"), cota.get("folga_semana")
+    trocavel = cota.get("ia") in (trocaveis or ())
+    aviso = AVISO_TROCA if trocavel else ""
     if usado5 is not None and usado5 >= limite_5h:
-        return f"janela de 5 h em {usado5:.0f}%"
+        return f"janela de 5 h em {usado5:.0f}%{aviso}"
     if usado7 is not None and usado7 >= 97:
-        return f"semana em {usado7:.0f}%"
+        return f"semana em {usado7:.0f}%{aviso}"
+    if trocavel:
+        return None   # várias contas: gastar rápido na semana não segura, a conta se troca quando acabar
     if folga is not None and folga < folga_min:
         return f"folga da semana {folga:.0f} (gastando rápido demais)"
     return None
@@ -94,7 +107,7 @@ def escolher(tipo, rot, estado_cotas):
         aptos = []
         for cand in grupo:
             cota = por_ia.get(NOME_COTA[cand["ia"]])
-            motivo = _motivo_fora(cota, limite_5h, folga_min)
+            motivo = _motivo_fora(cota, limite_5h, folga_min, contas_trocaveis(rot))
             if motivo:
                 fora.append({**cand, "motivo": motivo})
             else:

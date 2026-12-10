@@ -89,7 +89,7 @@ class Participante:
 
 def config(rot):
     """A configuração do debate: a do roteamento por cima da padrão."""
-    return {**DEBATE_PADRAO, **(rot or {}).get("debate", {})}
+    return {**DEBATE_PADRAO, **(rot or {}).get("debate", {}), "contas_trocaveis": sorted(delegar.contas_trocaveis(rot))}
 
 
 def escolher_vaga(n, candidatos, estado_cotas, cfg, instalado):
@@ -105,7 +105,7 @@ def escolher_vaga(n, candidatos, estado_cotas, cfg, instalado):
             p.fora.append({**cand, "motivo": "CLI não instalado"})
             continue
         motivo = delegar._motivo_fora(por_ia.get(cand["ia"]), cand.get("limite_5h", cfg["limite_5h"]),
-                                      cand.get("folga_minima", cfg["folga_minima"]))
+                                      cand.get("folga_minima", cfg["folga_minima"]), set(cfg.get("contas_trocaveis", ())))
         if motivo is None:
             p.escolhido = cand
             if i > 0:

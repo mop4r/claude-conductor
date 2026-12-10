@@ -115,7 +115,7 @@ class Ambiente:
 
 
 def config(rot):
-    return {**ESCADA_PADRAO, **(rot or {}).get("escada", {})}
+    return {**ESCADA_PADRAO, **(rot or {}).get("escada", {}), "contas_trocaveis": sorted(delegar.contas_trocaveis(rot))}
 
 
 def _idade_cota_claude():
@@ -158,17 +158,25 @@ def rotear(de, complexidade, cfg, estado, idade):
 
 
 def escolher_externo(estado, cfg, instalado):
-    """O revisor de outra IA que faz o papel do Opus: o primeiro da lista com cota e CLI. Devolve (candidato, fora)."""
+    """O revisor de outra IA que faz o papel do Opus: o primeiro da lista com cota e CLI. Devolve (candidato, fora).
+    Todos segurados só pelo ritmo da semana: o primeiro deles responde como último recurso (como o delegar e o
+    debater); antes, a escada ficava sem revisor e o pedido de revisão se perdia."""
     por_ia = {c["ia"]: c for c in estado}
     fora = []
     for cand in cfg["externo"]:
         if not instalado(cand["ia"]):
             fora.append({**cand, "motivo": "CLI não instalado"})
             continue
-        motivo = delegar._motivo_fora(por_ia.get(cand["ia"]), cand.get("limite_5h", 80), cand.get("folga_minima", -25))
+        motivo = delegar._motivo_fora(por_ia.get(cand["ia"]), cand.get("limite_5h", 80), cand.get("folga_minima", -25),
+                                      set(cfg.get("contas_trocaveis", ())))
         if motivo is None:
             return cand, fora
         fora.append({**cand, "motivo": motivo})
+    pelo_ritmo = [f for f in fora if f["motivo"].startswith("folga")]
+    if pelo_ritmo:
+        escolhido = {k: v for k, v in pelo_ritmo[0].items() if k != "motivo"}
+        escolhido["rebaixado"] = "último recurso: " + pelo_ritmo[0]["motivo"]
+        return escolhido, [f for f in fora if f is not pelo_ritmo[0]]
     return None, fora
 
 
@@ -327,6 +335,20 @@ def ler_pergunta(arg):
     return texto
 
 
+def previa(de, complexidade, cfg, estado, idade, instalado):
+    """O que a escada faria agora, pela mesma rota da execução (rotear), não só pela complexidade: com a cota da
+    Anthropic acabando, o degrau pela complexidade pode ser o Fable e a rota real, o debate."""
+    tipo, degrau, por_que = rotear(de, complexidade, cfg, estado, idade)
+    out = {"rota": tipo, "degrau": degrau, "por_que": por_que,
+           "pela_complexidade": destino(de, complexidade, cfg),
+           "idade_cota_claude_min": None if idade is None else round(idade, 1)}
+    if tipo == "externo":
+        cand, fora = escolher_externo(estado, cfg, instalado)
+        out["externo"] = cand and {k: cand[k] for k in ("ia", "modelo") if k in cand}
+        out["externo_fora"] = [{"ia": f["ia"], "modelo": f.get("modelo"), "motivo": f["motivo"]} for f in fora]
+    return out
+
+
 def main(argv):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -343,10 +365,8 @@ def main(argv):
         pasta = delegar.validar_pasta(a.pasta)
         cfg = config(delegar.ler_roteamento())
         if a.ver:
-            alvo = destino(a.de, a.complexidade, cfg)
-            estado, idade = cotas.todas(), _idade_cota_claude()
-            print(json.dumps({"destino": alvo, "cota_claude": claude_bloqueado(alvo, estado, idade, cfg) if alvo in RANK else None,
-                              "idade_cota_claude_min": None if idade is None else round(idade, 1)}, ensure_ascii=False))
+            print(json.dumps(previa(a.de, a.complexidade, cfg, cotas.todas(), _idade_cota_claude(), clis.instalado),
+                             ensure_ascii=False))
             return 0
         res = escada(pasta, ler_pergunta(a.pergunta), a.de, a.complexidade)
     except (ErroDeUso, delegar.ErroDeUso, OSError) as e:

@@ -110,12 +110,19 @@ py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fa
   in rounds: every `bloqueia`, `alta` or `media` finding is fixed with the test that fails on it (and its mutant
   killed), and the next round goes to a **fresh, blind** reviewer (no earlier reviews, no conclusions of the author;
   the spec and the plan are claims to check). Stop when a round finds nothing above `baixa` (write the low ones down),
-  at 5 rounds, or when no AI has quota; then report what stayed open. Each round may take up to two uncertain findings
+  or when no AI has quota (then report what stayed open). **After 5 rounds, ask the user** whether to keep going until
+  a clean round or stop there, saying what is still open; if they say keep going, there is no cap. The Stop hook
+  `rodadas_lembrete.py` (skill `qualidade-ao-codar`) enforces both. Each round may take up to two uncertain findings
   to the debate. A false claim in the spec or plan is a finding like any other.
 - **Haiku and Sonnet on risky topics always climb once**, even when they say they are sure: measured on 10 Dec 2026,
   Haiku got a production concurrency question wrong twice (once writing "premise confirmed") and did not climb on its
   own. A `Stop` hook in the `qualidade-ao-codar` skill (`escada_lembrete.py`) hands the stop back with the ladder
   command when that is missing.
+
+## Accounts the owner can switch
+`roteamento.json` → `contas_trocaveis` lists the AIs where the owner has several accounts (today: Codex). The weekly
+pace does not hold them back. When one comes back with `troque de conta` in its reason (5-hour window or week full),
+tell the owner in one line so he switches accounts, and keep going with the next AI meanwhile.
 
 ## Never
 - Put a secrets folder, a `.env` or a token in the request; paste a secret into it.
@@ -126,6 +133,7 @@ py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fa
 ## Common errors
 | Symptom | Cause | Fix |
 |---|---|---|
+| `escada.py --ver` said `fable` while the Anthropic quota was almost gone | before 0.4.1 the preview showed the rung by complexity, not the real route | fixed: `--ver` shows `rota` (claude, externo or debate) from the same routing the run uses |
 | `sem_ia` | every AI above 80% of its 5-hour window, or its week is used up | wait for the renewal (`cotas.py` says when) or do it inline |
 | Two parallel deliveries both built the same shared piece (schema, migration, model, a component) and collide | both requests quoted the shared contract, and each AI implemented all of it | in parallel requests, say which folder owns each shared file and list the files the other must NOT touch; review the overlap before merging |
 | Grok `Cannot use this model` | the CLI changed model names | `grok-4.7` plus `--esforco`; see `grok models` |

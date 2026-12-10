@@ -184,6 +184,36 @@ class Escada(unittest.TestCase):
         linhas = (delegar.REGISTRO / "delegacoes.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertTrue(all(json.loads(x)["tipo"] == "escada" for x in linhas))
 
+    def test_previa_mostra_a_rota_real_com_a_cota_acabando(self):
+        cfg = escada.config(delegar.ler_roteamento())
+        estado = [{"ia": "claude-code", "usado_5h": 96, "usado_7d": 61, "folga_semana": 29}]
+        p = escada.previa("opus", "critica", cfg, estado, 0.5, lambda ia: True)
+        self.assertEqual(p["pela_complexidade"], "fable")
+        self.assertEqual(p["rota"], "debate", "com 96% da janela, o Fable não responde: a prévia não pode dizer fable")
+        self.assertIn("96", p["por_que"])
+        estado[0]["usado_5h"] = 40
+        self.assertEqual(escada.previa("opus", "critica", cfg, estado, 0.5, lambda ia: True)["degrau"], "fable")
+
+    def test_codex_de_varias_contas_nao_e_segurado_pelo_ritmo_e_pede_troca_quando_enche(self):
+        cfg = escada.config(delegar.ler_roteamento())
+        estado = [{"ia": "codex", "usado_5h": 25, "usado_7d": 73, "folga_semana": -33},
+                  {"ia": "gemini", "usado_5h": 6, "usado_7d": 65, "folga_semana": -26}]
+        cand, _ = escada.escolher_externo(estado, cfg, lambda ia: True)
+        self.assertEqual((cand["ia"], cand["modelo"]), ("codex", "gpt-6.2-astra"))
+        self.assertNotIn("rebaixado", cand)
+        estado[0]["usado_5h"] = 95
+        motivo = delegar._motivo_fora(estado[0], 60, -10, set(cfg["contas_trocaveis"]))
+        self.assertIn("troque de conta", motivo)
+
+    def test_todos_segurados_so_pelo_ritmo_usa_o_primeiro_como_ultimo_recurso(self):
+        cfg = escada.config(delegar.ler_roteamento())
+        estado = [{"ia": "codex", "usado_5h": 99, "usado_7d": 73, "folga_semana": -33},
+                  {"ia": "gemini", "usado_5h": 6, "usado_7d": 65, "folga_semana": -26}]
+        cand, fora = escada.escolher_externo(estado, cfg, lambda ia: True)
+        self.assertEqual(cand["ia"], "gemini", "antes: nenhum revisor e o pedido de revisao se perdia")
+        self.assertIn("último recurso", cand["rebaixado"])
+        self.assertTrue(any("troque de conta" in f["motivo"] for f in fora))
+
     def test_resposta_sem_fecho_nao_inventa_veredito(self):
         res, _ = self.rodar("haiku", "media", falsos=Falsos(claude_txt="só texto, sem as duas linhas"))
         self.assertIsNone(res["veredito"])

@@ -2,6 +2,8 @@
   "_leia": "Per task type, groups in order of preference. Inside a group the candidates are equivalent in quality: the one with the most weekly headroom goes first (cotas.py). A whole group without quota (5-hour window above limite_5h or the week used up) passes to the next group. Values measured in bench/ on 7-8 Dec 2026 (see BENCHMARK.md). Neon, Carbon, Sol high and Grok xhigh are left out on purpose: only with --ia/--modelo.",
   "limite_5h": 80,
   "folga_minima": -25,
+  "contas_trocaveis": ["codex"],
+  "_contas_trocaveis": "AIs where the owner has several accounts (decided 10 Dec 2026). The weekly pace does not hold them back; a full 5-hour window or week comes out with 'troque de conta' in the reason, and whoever reads it tells the owner to switch accounts.",
   "prazo_s": {"pesado": 2400, "medio": 1500, "simples": 900, "revisao": 900},
   "escada": {
     "_leia": "escada.py: the review ladder. complexidade = which rung answers first (rungs can be skipped). claude = the Anthropic quota limits of each Claude rung (one subscription for all four; the more expensive rung needs more headroom). externo = who plays the Opus rung when the Anthropic quota is tight, frontier first, each within its own limits. A Claude quota reading older than cota_velha_min counts as unknown.",
