@@ -63,7 +63,8 @@ Responda à pergunta abaixo com evidência conferida por você no código, em {p
 Seja adversarial e preciso: confira antes de afirmar; não concorde por educação.
 
 Subir mais um degrau (uma vez, no máximo): só se, depois de investigar, a sua confiança não for alta E a questão for de
-risco (concorrência, dado perdido ou errado, produção, segurança, dinheiro). Para subir, rode exatamente:
+risco (concorrência, dado perdido ou errado, produção, segurança, dinheiro). Para subir, rode pela ferramenta Bash
+(não pelo PowerShell), exatamente:
     py -3 -I escada.py --pasta "{pasta}" --de {modelo} --complexidade critica --pergunta - <<'FIM'
     <a pergunta original, o que você já conferiu (arquivo:linha) e a dúvida exata>
     FIM
@@ -218,7 +219,9 @@ def comando_claude(modelo, pasta):
     return [exe, "-p", "--model", modelo, "--setting-sources", "project", "--no-session-persistence",
             "--output-format", "json", "--permission-mode", "dontAsk",
             "--allowedTools", "Read", "Grep", "Glob", "Bash(py -3 -I escada.py:*)",
-            "--add-dir", str(pasta)]
+            "--add-dir", str(pasta), "--"]
+    # o "--" fecha as opções: --add-dir e --allowedTools aceitam vários valores e engoliriam o pedido que vem depois
+    # (medido em 10/12/2026: a sessão abria sem pergunta e falhava em 1 s)
 
 
 def _rodar_claude_padrao(cmd, prompt, cwd, prazo_s, env):
@@ -242,7 +245,7 @@ def degrau_claude(amb, cad, modelo, de, pasta, pergunta, cfg):
             texto = ev["result"]
     veredito, conf = ler_fecho(texto)
     status = "ok" if codigo == 0 and texto.strip() else ("prazo" if codigo == -9 else "falhou")
-    return {"degrau": modelo, "ia": "claude", "status": status, "segundos": round(seg), "veredito": veredito,
+    return {"degrau": modelo, "ia": "claude", "modelo": modelo, "status": status, "segundos": round(seg), "veredito": veredito,
             "confianca": conf, "resposta": texto}
 
 

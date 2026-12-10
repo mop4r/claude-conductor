@@ -169,6 +169,7 @@ class Escada(unittest.TestCase):
         cmd = f.claude[0]["cmd"]
         for flag in ("--no-session-persistence", "--setting-sources", "dontAsk"):
             self.assertIn(flag, cmd)
+        self.assertEqual(cmd[-1], "--", "o pedido entra depois do --: --add-dir aceita vários valores e o engoliria")
         permitidas = cmd[cmd.index("--allowedTools") + 1:cmd.index("--add-dir")]
         self.assertEqual(permitidas, ["Read", "Grep", "Glob", "Bash(py -3 -I escada.py:*)"])
         self.assertNotIn("Write", " ".join(cmd))

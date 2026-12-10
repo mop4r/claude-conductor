@@ -106,6 +106,16 @@ py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fa
   executed proof already exists.
 - **The caller decides.** The answer is evidence to check, not an order; tell the user in one line that a review
   happened and by whom.
+- **Rounds until a clean review, without being asked.** For risky work (the same conditions as climbing), review runs
+  in rounds: every `bloqueia`, `alta` or `media` finding is fixed with the test that fails on it (and its mutant
+  killed), and the next round goes to a **fresh, blind** reviewer (no earlier reviews, no conclusions of the author;
+  the spec and the plan are claims to check). Stop when a round finds nothing above `baixa` (write the low ones down),
+  at 5 rounds, or when no AI has quota; then report what stayed open. Each round may take up to two uncertain findings
+  to the debate. A false claim in the spec or plan is a finding like any other.
+- **Haiku and Sonnet on risky topics always climb once**, even when they say they are sure: measured on 10 Dec 2026,
+  Haiku got a production concurrency question wrong twice (once writing "premise confirmed") and did not climb on its
+  own. A `Stop` hook in the `qualidade-ao-codar` skill (`escada_lembrete.py`) hands the stop back with the ladder
+  command when that is missing.
 
 ## Never
 - Put a secrets folder, a `.env` or a token in the request; paste a secret into it.
