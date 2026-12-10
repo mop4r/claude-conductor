@@ -10,9 +10,10 @@ needed: every call uses the CLI's normal login and counts against that plan.
 | File | What it does |
 |---|---|
 | `delegar.py` | one delegation: picks the AI, writes the request, runs the CLI, collects the result, runs the test and the checkers |
+| `debater.py` | the reviewer's debate: one question to the frontier models of the other AIs, read-only, in rounds where each sees the others' answers, until consensus or the cap; quota read before every round |
 | `cotas.py` | reads every plan's usage in % (5-hour window and week) and the weekly pace |
 | `clis.py` | how to call each CLI headless and read its answer and token usage |
-| `roteamento.json` | the routing table: per task type, groups of equivalent candidates in order |
+| `roteamento.json` | the routing table: per task type, groups of equivalent candidates in order; the `debate` key lists the debate slots (frontier model first, cheaper fallback of the same AI after) and their quota limits |
 | `local.py` | where things live on this machine (every path has a default and an environment variable) |
 | `SKILL.md` | the Claude Code skill that makes delegation the default |
 | `bench/` | the benchmark that produced the routing table (`BENCHMARK.md`) |

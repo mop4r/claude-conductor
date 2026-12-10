@@ -17,6 +17,7 @@ Claude writes requests, the Python tool delegates to an AI CLI, and Claude revie
 - Blind benchmark-based routing and quota-aware selection.
 - Existing CLI logins; no API keys.
 - Safe fallback before edits; stop after a failure that changed files.
+- Reviewer debate (debater.py): the reviewer takes a doubtful finding to Codex gpt-6.2-astra and Gemini gemini-4-carbon-medium, read-only, for rounds until consensus, with stricter quota limits for frontier models.
 - Mandatory Claude review and one delegation per folder at a time.
 
 ## Task types
