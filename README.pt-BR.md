@@ -33,6 +33,10 @@ gastou cerca de **US$ 0,07**, com a mesma qualidade vinda do Codex `gpt-6.2-sol`
   para ali, para duas IAs nunca misturarem uma entrega. Uma delegação por pasta de cada vez.
 - **O Claude sempre revisa.** A skill faz de delegar o padrão e da revisão uma obrigação: o pedido, o comando de teste,
   os alertas dos checadores e o diff voltam para o Claude antes de qualquer commit.
+- **Debate do revisor.** Quando o Claude Fable revisa, o `debater.py` leva um achado duvidoso aos modelos de ponta das
+  outras assinaturas (Codex `gpt-6.2-astra`, Gemini `gemini-4-carbon-medium`), só leitura, e deixa um responder ao
+  outro até concordarem ou chegarem ao teto de rodadas. Cada modelo de ponta tem limite de cota próprio, mais apertado,
+  e cai para o modelo mais barato da mesma IA quando a janela está apertada; quem decide pela evidência é o revisor.
 - **Funciona com o que você tem.** Qualquer combinação dos três CLIs serve; o que faltar é pulado.
 
 ## Instalar

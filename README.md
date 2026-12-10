@@ -33,6 +33,10 @@ implementing a task spent about **US$ 0.79** of Claude usage; delegating it and 
   then failed: it stops, so two AIs never mix one delivery. One delegation per folder at a time.
 - **Claude always reviews.** The skill makes delegation the default and the review mandatory: the request, the test
   command, the checkers' alerts and the diff come back to Claude before anything is committed.
+- **Reviewer debate.** When Claude Fable reviews, `debater.py` takes a doubtful finding to the frontier models of the
+  other subscriptions (Codex `gpt-6.2-astra`, Gemini `gemini-4-carbon-medium`), read-only, and lets them answer each
+  other until they agree or hit the round cap. Each frontier model has stricter quota limits of its own and falls
+  back to the cheaper model of the same AI when its window is tight; the reviewer still decides on the evidence.
 - **Works with what you have.** Any subset of the three CLIs is fine; a missing one is skipped.
 
 ## Install

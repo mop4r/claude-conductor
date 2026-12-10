@@ -54,6 +54,34 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
    if it is small. Two rounds without fixing it: Claude does it.
 7. Approved: commit and follow the project's normal flow.
 
+## Debate: the reviewer asks the frontier models of the other AIs
+When Fable reviews something (a review agent, or the advisor of Opus), it can take a finding, a doubt or a conclusion
+with high stakes to the frontier models of the other subscriptions and let them debate it until there is a definitive
+answer. It runs the other AIs' CLIs read-only, like a `revisao` delegation: it is not a Claude subagent.
+```
+python -I <this skill>/debater.py --pasta <code folder> --pergunta <question.md> [--rodadas 2] [--ver]
+```
+- **Who:** by default Codex `gpt-6.2-astra` and Gemini `gemini-4-carbon-medium` (`roteamento.json`, key `debate`).
+  Round 1: each answers alone, with evidence. Round 2 and on: each sees every answer of the round before and says
+  whether it agrees, with the evidence that decides. It stops at consensus (everyone says `CONSENSO: sim` after seeing
+  the others) or at the cap (`rodadas`, at most `rodadas_max` = 3).
+- **Quota first:** quota is read again before every round. The frontier models carry stricter limits of their own
+  (Astra: 5-hour window under 60%, weekly headroom above -10; Carbon: under 55% and above -10), because they eat more
+  of the same subscription window. Over that, the slot falls back to the cheaper model of the same AI (`gpt-6.2-sol`
+  medium, `gemini-4-hydrogen-high`), marked `rebaixado`; a slot with nothing left sits out, with the reason in `fora`.
+  Before a series of debates, run `python -I cotas.py` and say in one line how the plans look.
+- **The question file:** the claim under debate, the evidence so far (file:line), what would prove it wrong, and the
+  exact question. No secrets. One claim per debate: several doubts = several debates, most important first.
+- **Reading the result** (`status`): `consenso` (the verdicts converged), `sem_consenso` (positions and evidence of
+  each side: decide on the evidence, not on the vote), `opiniao_unica` (only one model could answer), `sem_ia`,
+  `mexeu_em_leitura` (someone changed a file: discard and report). The full answers stay in `registro/<id>`.
+- **The reviewer decides.** The debate is evidence, not a verdict: the reviewer checks the decisive evidence itself
+  and writes in its report which findings went to debate, what each model concluded and what changed its mind.
+- **When:** a finding the reviewer is not sure of, a "bloqueia"/"alta" finding before reporting it, or a conclusion
+  that would change the plan. Not for every line: each debate costs up to 6 calls of the most expensive models.
+- **Launching a Fable reviewer:** say in its prompt that it may use `debater.py` (path, the rule above, the quota
+  check) and that it must report which findings went to debate and the outcome.
+
 ## Never
 - Put a secrets folder, a `.env` or a token in the request; paste a secret into it.
 - Send the same folder to two AIs at once, or continue with another AI on top of a half-finished delivery.
@@ -67,6 +95,7 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
 | Two parallel deliveries both built the same shared piece (schema, migration, model, a component) and collide | both requests quoted the shared contract, and each AI implemented all of it | in parallel requests, say which folder owns each shared file and list the files the other must NOT touch; review the overlap before merging |
 | Grok `Cannot use this model` | the CLI changed model names | `grok-4.7` plus `--esforco`; see `grok models` |
 | A delegated conversation shows up in Claude's resume list | the first request lost the `[orquestrador]` tag | `delegar.py` always starts the instruction with it; TagTeam 0.7.5+ skips those chats |
+| A read-only review comes back `mexeu_em_leitura` listing a file, but `git diff` shows nothing | Claude itself committed or edited in the delegated folder while the other AI was running, so the before/after snapshot changed | while a delegation runs, do not touch its folder (no commit, no edit); commit before delegating. Check `git diff` and `git log` before blaming the AI |
 | Grok receives `?` instead of accented letters | the prompt went as a command-line argument through a `.cmd` launcher | fixed: the prompt goes by `--prompt-file` (UTF-8) |
 | A delivered file gained a BOM on its first line (the diff shows a change in line 1 that is not yours) | the delegated AI wrote the file through a shell with a non-UTF-8 default encoding | in the review, check the first bytes of each delivered file (`head -c3 file \| od -c`) and strip the BOM before the commit; lost accents (`?` or U+FFFD in place of a letter) already come back as an alert |
 | `account/read failed … routing discovery` from Codex | stale login | `codex logout; codex login` |
