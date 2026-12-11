@@ -88,6 +88,51 @@ tasks at low effort, last resort for the others.
 Within a group the candidates are equivalent: the one with the most weekly headroom goes first. An AI above 80% of its
 5-hour window is skipped; one spending more than 25 points ahead of the linear pace goes last.
 
+## Review mode: who finds, who fixes (10 Dec 2026, `bench/revisao`)
+
+The question: should the top reviewer (Fable) only find the defects, find them and suggest the code, or fix them
+itself? And who should apply the fix?
+
+**Setup**
+- Two small projects, each with a spec, visible tests, and a hidden grader that never enters the run folder.
+- **Project 1:** 6 common-class defects (pagination, idempotency, 4xx handling, time zone, cache, limit) and 2 baits.
+- **Project 2:** 3 order-and-state defects (deleting before saving, `Retry-After`, an alert episode that flickers) and
+  one strong bait, an empty `except` that the spec requires.
+- **Cost:** `total_cost_usd` of each `claude -p` call (API price, which measures the relative weight on the plan).
+  Codex is measured by its quota.
+
+| Flow | Who finds | Who fixes | Who checks | Cases | Baits kept | Claude US$ per run | Fable output tokens |
+|---|---|---|---|---|---|---|---|
+| A | Fable, finds only | Opus | – | all | all | **1.53–1.56** | **4.4–4.8k** |
+| B1 | Fable, finds + suggests code | Opus | – | all | all | 1.60–1.78 | 6.1–9.5k |
+| B2 | Fable, finds + suggests code | Sonnet | Opus reads the diff | all | all | 1.83–1.92 | 7.3–9.1k |
+| B3 | Fable, finds + suggests code | Codex Sol low | Opus reads the diff | all | all | 1.54–1.66 | 7.8–9.2k |
+| C | Fable, finds and fixes | Fable | Opus reads the diff | all | all | 1.65–1.73 | 7.7–9.2k |
+
+Each flow ran twice on project 1 and once on project 2. The scores are 7/7 and 10/10 hidden cases, with every bait
+kept, and the visible tests pass.
+
+**Conclusions**
+1. **Quality was the same in every flow.** The difference is cost.
+2. **The reviewer should only find.** A suggested or written fix raised Fable's output by 1.4 to 2 times (the most expensive tokens)
+   without catching anything more.
+3. **The fix goes to Codex** and Claude only reads the diff. In B3, Opus spent US$ 0.43–0.50 on the check, against
+   US$ 0.58–0.62 when it wrote the fix itself.
+4. **Combined (what the review ladder uses now):** the reviewer only finds, Codex fixes, and Claude reads the diff
+   and runs the tests and mutants. The rounds themselves go to the debate between the other AIs (`escada.py`), and
+   Fable only breaks ties.
+
+**Grader fix (11 Dec).** Case H3b of project 2 failed in all five flows at first. The spec reads two ways when the
+routine that opened the episode runs again but is still the most late one. Either the episode closes and reopens on the
+same check, (1, 1, 0, 0) alerts, or it closes there and reopens on the next one, (1, 0, 1, 0). The grader accepted
+only the second. It now accepts both, and still rejects the defect it was written for, (1, 0, 0, 0): the episode never
+closes. `python -I bench/revisao/revisao.py renota` re-grades the stored runs. The table above is after re-grading.
+
+```
+python -I bench/revisao/revisao.py rodar A,B1,B2,B3,C [repetition] [1|2]
+python -I bench/revisao/revisao.py resumo
+```
+
 ## Re-measuring
 When a new model comes out: `bash bench/madrugada.sh <codex|gemini|grok>` (waits for the 5-hour window, runs the
 matrix in priority order and stops when the quota is low), then `python -I bench/bench.py revisar <reviewer> <arms>` and

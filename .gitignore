@@ -3,3 +3,5 @@ bench/out/
 __pycache__/
 registro/
 .orquestrador/
+bench/revisao/runs/
+bench/revisao/out/
