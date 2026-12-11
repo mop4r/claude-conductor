@@ -1,5 +1,4 @@
 import contextlib
-from pathlib import Path
 import io
 import sys
 import tempfile
