@@ -65,6 +65,15 @@ class Falsos:
 
 
 class Escada(unittest.TestCase):
+    def test_previa_do_debate_mostra_a_conta_da_substituta_e_o_desempate(self):
+        rot = delegar.ler_roteamento()
+        estado = [CLAUDE_BOM, {**cota("codex", 10, 20, 5), "conta": "codex"},
+                  {**cota("codex", 20, 20, 5), "conta": "codex-2"}, cota("gemini", 90, 20, 5)]
+        previa = escada.previa("haiku", "alta", escada.config(rot), estado, 1, lambda _: True)
+        self.assertEqual((previa["rota"], previa["desempate"]), ("debate", "fable"))
+        self.assertEqual([(p["modelo"], p["conta"]) for p in previa["participantes"]],
+                         [("gpt-6.2-astra", "codex"), ("gpt-6.2-sol", "codex-2")])
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.pasta = Path(self.tmp.name) / "proj"
@@ -258,13 +267,15 @@ class Escada(unittest.TestCase):
         cand, _ = escada.escolher_externo(estado, cfg, lambda ia: True)
         self.assertEqual((cand["ia"], cand["modelo"]), ("codex", "gpt-6.2-astra"))
         self.assertNotIn("rebaixado", cand)
-        estado[0]["usado_5h"] = 95
+        estado[0]["usado_5h"] = 99
+        self.assertIsNone(delegar._motivo_fora(estado[0], 60, -10, set(cfg["contas_trocaveis"])), "vai até acabar")
+        estado[0]["usado_5h"] = 100
         motivo = delegar._motivo_fora(estado[0], 60, -10, set(cfg["contas_trocaveis"]))
         self.assertIn("troque de conta", motivo)
 
     def test_todos_segurados_so_pelo_ritmo_usa_o_primeiro_como_ultimo_recurso(self):
         cfg = escada.config(delegar.ler_roteamento())
-        estado = [{"ia": "codex", "usado_5h": 99, "usado_7d": 73, "folga_semana": -33},
+        estado = [{"ia": "codex", "usado_5h": 100, "usado_7d": 73, "folga_semana": -33},
                   {"ia": "gemini", "usado_5h": 6, "usado_7d": 65, "folga_semana": -26}]
         cand, fora = escada.escolher_externo(estado, cfg, lambda ia: True)
         self.assertEqual(cand["ia"], "gemini", "antes: nenhum revisor e o pedido de revisao se perdia")

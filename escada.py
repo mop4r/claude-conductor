@@ -121,7 +121,8 @@ class Ambiente:
 
 
 def config(rot):
-    return {**ESCADA_PADRAO, **(rot or {}).get("escada", {}), "contas_trocaveis": sorted(delegar.contas_trocaveis(rot))}
+    return {**ESCADA_PADRAO, **(rot or {}).get("escada", {}), "contas_trocaveis": sorted(delegar.contas_trocaveis(rot)),
+            "debate": debater.config(rot)}
 
 
 def _idade_cota_claude():
@@ -186,14 +187,12 @@ def escolher_externo(estado, cfg, instalado):
     """O revisor de outra IA que faz o papel do Opus: o primeiro da lista com cota e CLI. Devolve (candidato, fora).
     Todos segurados só pelo ritmo da semana: o primeiro deles responde como último recurso (como o delegar e o
     debater); antes, a escada ficava sem revisor e o pedido de revisão se perdia."""
-    por_ia = {c["ia"]: c for c in estado}
     fora = []
     for cand in cfg["externo"]:
         if not instalado(cand["ia"]):
             fora.append({**cand, "motivo": "CLI não instalado"})
             continue
-        motivo = delegar._motivo_fora(por_ia.get(cand["ia"]), cand.get("limite_5h", 80), cand.get("folga_minima", -25),
-                                      set(cfg.get("contas_trocaveis", ())))
+        cand, _, motivo = delegar.avaliar_candidato(cand, estado, cfg)
         if motivo is None:
             return cand, fora
         fora.append({**cand, "motivo": motivo})
@@ -298,7 +297,7 @@ def degrau_externo(amb, cad, pasta, pergunta, cfg, estado):
             cmd, modo = clis.comando(cand["ia"], cand["modelo"], cand.get("esforco"), pasta, so_leitura=True)
             codigo, saida, seg = amb.rodar_cli(cmd, modo, f"{clis.MARCA} Leia o arquivo .orquestrador/{nome} desta "
                                                "pasta e faça exatamente o que ele pede.", pasta, cfg["prazo_s"]["externo"],
-                                               {"ORQUESTRADOR": "1"})
+                                               delegar.ambiente_cli(cand))
             mexidos = delegar.mudados(antes, delegar.fotografia(pasta))
         finally:
             arq.unlink(missing_ok=True)
@@ -307,7 +306,8 @@ def degrau_externo(amb, cad, pasta, pergunta, cfg, estado):
     veredito, conf = ler_fecho(texto)
     status = "mexeu_em_leitura" if mexidos else ("ok" if codigo == 0 and texto.strip() else "falhou")
     return {"degrau": "externo", "ia": cand["ia"], "modelo": cand["modelo"], "status": status, "segundos": round(seg),
-            "veredito": veredito, "confianca": conf, "resposta": texto, "fora": fora, "uso": uso}
+            "veredito": veredito, "confianca": conf, "resposta": texto, "fora": fora, "uso": uso,
+            **({"conta": cand["conta"]} if "conta" in cand else {})}
 
 
 def degrau_debate(amb, cad, pasta, pergunta):
@@ -315,7 +315,8 @@ def degrau_debate(amb, cad, pasta, pergunta):
                                                              agora=amb.agora, instalado=amb.instalado))
     ultima = res["rodadas"][-1]["respostas"] if res.get("rodadas") else []
     vereditos = [f"{r['modelo']}: {r.get('veredito')}" for r in ultima if r.get("status") == "ok"]
-    texto = "\n\n".join(f"--- {r['ia']} / {r['modelo']} ---\n{(r.get('resposta') or '')[-4000:]}" for r in ultima)
+    texto = "\n\n".join(f"--- {r.get('conta', r['ia'])} / {r['modelo']} ---\n{(r.get('resposta') or '')[-4000:]}"
+                        for r in ultima)
     return {"degrau": "debate", "status": res["status"], "veredito": " | ".join(vereditos) or None,
             "confianca": "alta" if res["status"] == "consenso" else "media", "resposta": texto,
             "registro": res.get("registro"), "fora": res.get("fora")}
@@ -391,9 +392,10 @@ def previa(de, complexidade, cfg, estado, idade, instalado, final=False):
            "idade_cota_claude_min": None if idade is None else round(idade, 1)}
     if tipo == "debate":
         out["desempate"] = desempatador(de, cfg, estado, idade)[0]
+        out["participantes"] = [v.escolhido for v in debater.escolher_vagas(estado, cfg["debate"], instalado)]
     if tipo == "externo":
         cand, fora = escolher_externo(estado, cfg, instalado)
-        out["externo"] = cand and {k: cand[k] for k in ("ia", "modelo") if k in cand}
+        out["externo"] = cand and {k: cand[k] for k in ("ia", "modelo", "conta") if k in cand}
         out["externo_fora"] = [{"ia": f["ia"], "modelo": f.get("modelo"), "motivo": f["motivo"]} for f in fora]
     return out
 
@@ -425,7 +427,7 @@ def main(argv):
         print(json.dumps({"status": "erro_de_uso", "motivo": str(e)}, ensure_ascii=False))
         return 2
     curto = {k: res.get(k) for k in ("status", "cadeia", "nivel", "degrau", "ia", "modelo", "veredito", "confianca",
-                                     "por_que", "motivo", "registro", "debate")}
+                                     "por_que", "motivo", "registro", "debate", "conta")}
     curto["resposta"] = (res.get("resposta") or "")[-6000:]
     curto["caminho"] = res.get("caminho")
     print(json.dumps(curto, ensure_ascii=False))

@@ -44,7 +44,7 @@ class CLIFalso:
         arquivo = prompt.split(".orquestrador/")[1].split(" ")[0]
         conteudo = (Path(cwd) / ".orquestrador" / arquivo).read_text(encoding="utf-8")
         with self.lock:
-            self.chamadas.append({"modelo": modelo, "cmd": cmd, "instrucao": prompt, "pedido": conteudo})
+            self.chamadas.append({"modelo": modelo, "cmd": cmd, "instrucao": prompt, "pedido": conteudo, "env": env})
             codigo, saida = self.roteiro[modelo].pop(0)
         if self.escreve:
             (Path(cwd) / self.escreve).write_text("mexi\n", encoding="utf-8")
@@ -143,6 +143,35 @@ class Debate(unittest.TestCase):
         res, cli = self.rodar({}, cotas=[cota("codex", 95, 20, 5), cota("gemini", 99, 20, 5)])
         self.assertEqual(res["status"], "sem_ia")
         self.assertEqual(cli.chamadas, [])
+
+    def test_substituta_usando_outra_conta_e_outro_modelo(self):
+        homes = {nome: str(self.pasta / f".{nome}") for nome in ("codex", "codex-2")}
+        estado = [{**cota("codex", 10, 20, 5), "conta": "codex", "home": homes["codex"]},
+                  {**cota("codex", 20, 30, 5), "conta": "codex-2", "home": homes["codex-2"]},
+                  cota("gemini", 90, 20, 5)]
+        res, cli = self.rodar({"astra": [(0, fala("a", "v", "nao"))],
+                               "sol": [(0, fala("s", "v", "nao"))]}, cotas=estado, rodadas=1)
+        titular, substituta = debater.resumo(res)["rodadas"][0]["respostas"]
+        self.assertEqual((titular["modelo"], titular["conta"]), ("astra", "codex"))
+        self.assertEqual((substituta["modelo"], substituta["conta"], substituta["substituta"]),
+                         ("sol", "codex-2", "gemini"))
+        self.assertEqual({c["modelo"]: c["env"]["CODEX_HOME"] for c in cli.chamadas},
+                         {"astra": homes["codex"], "sol": homes["codex-2"]})
+        self.assertEqual(len({c["instrucao"] for c in cli.chamadas}), 2)
+        self.assertEqual(len(list(Path(res["registro"]).glob("r1-*.txt"))), 2)
+
+    def test_substituta_usa_a_mesma_conta_quando_so_ela_tem_folga(self):
+        estado = [{**cota("codex", 10, 20, 5), "conta": "codex"},
+                  {**cota("codex", 90, 20, 5), "conta": "codex-2"}, cota("gemini", 90, 20, 5)]
+        vagas = debater.escolher_vagas(estado, debater.config(ROT), lambda _: True)
+        self.assertEqual([(v.escolhido["modelo"], v.escolhido["conta"]) for v in vagas],
+                         [("astra", "codex"), ("sol", "codex")])
+
+    def test_substituta_nao_roda_sem_folga_para_o_outro_modelo(self):
+        estado = [{**cota("codex", 65, 20, 5), "conta": "codex"}, cota("gemini", 90, 20, 5)]
+        vagas = debater.escolher_vagas(estado, debater.config(ROT), lambda _: True)
+        self.assertEqual(vagas[0].escolhido["modelo"], "sol")
+        self.assertIsNone(vagas[1].escolhido)
 
     def test_quem_mexe_em_arquivo_encerra_o_debate(self):
         res, cli = self.rodar({

@@ -18,6 +18,7 @@ Claude writes requests, the Python tool delegates to an AI CLI, and Claude revie
 - Existing CLI logins; no API keys.
 - Safe fallback before edits; stop after a failure that changed files.
 - Review ladder (escada.py): cheaper Claude models ask a stronger rung (Opus, Fable, then the Codex-Gemini debate) only when needed, by complexity and Anthropic quota; read-only headless rungs with depth and call caps; blind review rounds until clean.
+- Several Codex accounts at once (one folder each, via CODEX_HOME): delegation picks the account with the most headroom and moves to the next when one runs out; the debate fills a seat without quota with Codex from another account and another model.
 - Reviewer debate (debater.py): the reviewer takes a doubtful finding to Codex gpt-6.2-astra and Gemini gemini-4-carbon-medium, read-only, for rounds until consensus, with stricter quota limits for frontier models.
 - Mandatory Claude review and one delegation per folder at a time.
 

@@ -87,9 +87,13 @@ def _motivo_fora(cota, limite_5h, folga_min, trocaveis=None):
     usado5, usado7, folga = cota.get("usado_5h"), cota.get("usado_7d"), cota.get("folga_semana")
     trocavel = cota.get("ia") in (trocaveis or ())
     aviso = AVISO_TROCA if trocavel else ""
+    # várias contas (decisão do dono, 11/12/2026): cada conta vai até acabar de verdade; a próxima conta assume
+    limite_7d = 100 if trocavel else 97
+    if trocavel:
+        limite_5h = 100
     if usado5 is not None and usado5 >= limite_5h:
         return f"janela de 5 h em {usado5:.0f}%{aviso}"
-    if usado7 is not None and usado7 >= 97:
+    if usado7 is not None and usado7 >= limite_7d:
         return f"semana em {usado7:.0f}%{aviso}"
     if trocavel:
         return None   # várias contas: gastar rápido na semana não segura, a conta se troca quando acabar
@@ -98,16 +102,64 @@ def _motivo_fora(cota, limite_5h, folga_min, trocaveis=None):
     return None
 
 
+def avaliar_candidato(cand, estado, cfg, evitar=None):
+    """Escolhe a conta apta com menor uso em 5 h e na semana, com preferência por outra conta se pedida."""
+    ia = NOME_COTA[cand["ia"]]
+    limite = cand.get("limite_5h", cfg.get("limite_5h", 80))
+    folga = cand.get("folga_minima", cfg.get("folga_minima", -25))
+    trocaveis = contas_trocaveis(cfg)
+    linhas = [c for c in estado if c["ia"] == ia]
+    if ia != "codex" or not linhas:
+        cota = linhas[-1] if linhas else {}
+        return cand, cota, _motivo_fora(cota, limite, folga, trocaveis)
+
+    def ordem(c):
+        return (evitar is not None and c.get("conta") == evitar,
+                c["usado_5h"] if c.get("usado_5h") is not None else float("inf"),
+                c["usado_7d"] if c.get("usado_7d") is not None else float("inf"))
+
+    avaliadas = [(c, _motivo_fora(c, limite, folga, trocaveis)) for c in sorted(linhas, key=ordem)]
+    # Se ninguém passa, a folga baixa ainda pode servir de último recurso para quem chama.
+    cota, motivo = min(avaliadas, key=lambda item: (item[1] is not None,
+                                                  bool(item[1] and not item[1].startswith("folga"))))
+    return {**cand, **{k: cota[k] for k in ("conta", "home") if k in cota}}, cota, motivo
+
+
+def contas_aptas(cand, estado, cfg):
+    """Todas as contas do Codex que passam nos limites, da mais folgada para a menos: cada uma vira uma tentativa, e
+    a conta que acaba no meio (falha de cota) passa a vez para a seguinte."""
+    linhas = [c for c in estado if c["ia"] == "codex" and c.get("conta")]
+    if NOME_COTA[cand["ia"]] != "codex" or len(linhas) < 2:
+        return []
+    limite = cand.get("limite_5h", cfg.get("limite_5h", 80))
+    folga = cand.get("folga_minima", cfg.get("folga_minima", -25))
+    trocaveis = contas_trocaveis(cfg)
+    ordem = sorted(linhas, key=lambda c: (c["usado_5h"] if c.get("usado_5h") is not None else float("inf"),
+                                          c["usado_7d"] if c.get("usado_7d") is not None else float("inf")))
+    return [({**cand, **{k: c[k] for k in ("conta", "home") if k in c}}, c) for c in ordem
+            if _motivo_fora(c, limite, folga, trocaveis) is None]
+
+
+def ambiente_cli(cand):
+    env = {"ORQUESTRADOR": "1"}
+    if cand.get("home"):
+        env["CODEX_HOME"] = cand["home"]
+    return env
+
+
 def escolher(tipo, rot, estado_cotas):
     """Candidatos em ordem de tentativa, cada um com o motivo. estado_cotas: lista do cotas.todas()."""
-    por_ia = {c["ia"]: c for c in estado_cotas}
-    limite_5h, folga_min = rot.get("limite_5h", 80), rot.get("folga_minima", -15)
+    cfg = {"folga_minima": -15, **rot}
     ordem, fora = [], []
     for n, grupo in enumerate(rot["tipos"][tipo]):
         aptos = []
         for cand in grupo:
-            cota = por_ia.get(NOME_COTA[cand["ia"]])
-            motivo = _motivo_fora(cota, limite_5h, folga_min, contas_trocaveis(rot))
+            varias = contas_aptas(cand, estado_cotas, cfg)
+            if varias:
+                # as contas ficam juntas e na ordem da folga em 5 h; no grupo, contam pela folga da primeira
+                aptos += [{**c, "grupo": n, "folga": varias[0][1].get("folga_semana")} for c, _ in varias]
+                continue
+            cand, cota, motivo = avaliar_candidato(cand, estado_cotas, cfg)
             if motivo:
                 fora.append({**cand, "motivo": motivo})
             else:
@@ -118,6 +170,13 @@ def escolher(tipo, rot, estado_cotas):
     # quem foi barrado pela folga (não pela janela de 5 h nem pela semana cheia) ainda serve de último recurso
     ordem += [{**f, "grupo": 99, "folga": None} for f in fora if f["motivo"].startswith("folga")]
     return ordem, fora
+
+
+def escolher_fixa(cand, rot, estado):
+    if cand["ia"] != "codex":
+        return [cand], []
+    escolhido, _, motivo = avaliar_candidato(cand, estado, {"folga_minima": -15, **rot})
+    return ([], [{**escolhido, "motivo": motivo}]) if motivo else ([escolhido], [])
 
 
 # ---------------------------------------------------------------- pasta e pedido
@@ -379,12 +438,14 @@ def _tentar(candidatos, r, rodar):
     for cand in candidatos:
         antes = fotografia(r.pasta)
         cmd, modo = clis.comando(cand["ia"], cand["modelo"], cand.get("esforco"), r.pasta, r.so_leitura)
-        codigo, saida, seg = rodar(cmd, modo, r.instrucao, r.pasta, r.prazo_s, {"ORQUESTRADOR": "1"})
+        codigo, saida, seg = rodar(cmd, modo, r.instrucao, r.pasta, r.prazo_s, ambiente_cli(cand))
         texto, uso = clis.ler_resposta(saida)
         arquivos = mudados(antes, fotografia(r.pasta))
         (r.reg / f"saida-{cand['ia']}.txt").write_text(saida, encoding="utf-8")
         t = {"ia": cand["ia"], "modelo": cand["modelo"], "esforco": cand.get("esforco"), "codigo": codigo,
              "segundos": round(seg), "uso": uso, "arquivos": arquivos}
+        if "conta" in cand:
+            t["conta"] = cand["conta"]
         tentativas.append(t)
         if clis.falha_de_conta(codigo, saida, texto) and not arquivos:
             t["status"] = "cota_ou_conta"
@@ -399,10 +460,11 @@ def delegar(pasta, pedido, tipo, escolha_fixa=None, teste=None, prazo_s=None, am
     rot = amb.rot or ler_roteamento()
     prazo_s = prazo_s or rot.get("prazo_s", {}).get(tipo, 1500)
     so_leitura = tipo == "revisao"
-    if escolha_fixa:
-        candidatos, fora = [escolha_fixa], []
+    if escolha_fixa and escolha_fixa["ia"] != "codex":
+        candidatos, fora = escolher_fixa(escolha_fixa, rot, [])
     else:
-        candidatos, fora = escolher(tipo, rot, amb.estado_cotas if amb.estado_cotas is not None else cotas.todas())
+        estado = amb.estado_cotas if amb.estado_cotas is not None else cotas.todas()
+        candidatos, fora = escolher_fixa(escolha_fixa, rot, estado) if escolha_fixa else escolher(tipo, rot, estado)
     fora += [{**c, "motivo": "CLI não instalado"} for c in candidatos if not amb.instalado(c["ia"])]
     candidatos = [c for c in candidatos if amb.instalado(c["ia"])]
     if not candidatos:
@@ -439,7 +501,7 @@ def _gravar(reg, res):
     (reg / "resultado.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     with (REGISTRO / "delegacoes.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps({k: res.get(k) for k in ("id", "tipo", "ia", "modelo", "esforco", "status", "segundos",
-                                                    "uso")}, ensure_ascii=False) + "\n")
+                                                    "uso", "conta")}, ensure_ascii=False) + "\n")
     return res
 
 
@@ -464,7 +526,9 @@ def main(argv):
             raise ErroDeUso("--ia e --modelo vão juntos")
         fixa = {"ia": a.ia, "modelo": a.modelo, "esforco": a.esforco} if a.ia else None
         if a.ver:
-            cand, fora = ([fixa], []) if fixa else escolher(a.tipo, ler_roteamento(), cotas.todas())
+            rot = ler_roteamento()
+            estado = [] if fixa and fixa["ia"] != "codex" else cotas.todas()
+            cand, fora = escolher_fixa(fixa, rot, estado) if fixa else escolher(a.tipo, rot, estado)
             print(json.dumps({"candidatos": cand, "fora": fora}, ensure_ascii=False))
             return 0
         res = delegar(pasta, pedido, a.tipo, fixa, a.teste, a.prazo)
@@ -472,9 +536,9 @@ def main(argv):
         print(json.dumps({"status": "erro_de_uso", "motivo": str(e)}, ensure_ascii=False))
         return 2
     curto = {k: res.get(k) for k in ("id", "status", "ia", "modelo", "esforco", "segundos", "arquivos", "alertas",
-                                     "teste", "registro", "motivo")}
+                                     "teste", "registro", "motivo", "conta", "fora")}
     curto["resposta"] = (res.get("resposta") or "")[-1500:]
-    curto["tentativas"] = [{k: t.get(k) for k in ("ia", "modelo", "status")} for t in res.get("tentativas", [])]
+    curto["tentativas"] = [{k: t.get(k) for k in ("ia", "modelo", "status", "conta")} for t in res.get("tentativas", [])]
     print(json.dumps(curto, ensure_ascii=False))
     return 0 if res.get("status") == "ok" else 1
 

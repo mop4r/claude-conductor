@@ -37,7 +37,9 @@ needed: every call uses the CLI's normal login and counts against that plan.
    the deadline + 10 minutes is). The CLI runs with a deadline per task type; when it expires, the whole process tree is killed (the npm/`.cmd`
    launchers start the real program as a child).
 4. **Fall back carefully.** If the CLI failed because of quota, login or account **and changed nothing**, the next
-   candidate runs. If it changed files and then failed, it stops there: two AIs on one delivery is a mix nobody reviewed.
+   candidate runs. With several Codex accounts, each account with headroom is its own candidate, from the most to the
+   least 5-hour headroom, so the next account comes before the next AI. The call runs with `CODEX_HOME` set to that
+   account's folder. If it changed files and then failed, it stops there: two AIs on one delivery is a mix nobody reviewed.
 5. **Check.** A review task that changed a file is rejected (`mexeu_em_leitura`). Otherwise the requested test runs
    (as an argument list, never through a shell) and, if installed, the static checkers of the
    [quality and security skills](https://github.com/mop4r/claude-skills-seguranca) run on the changed files.
@@ -66,7 +68,7 @@ Claude then reads the diff. The skill requires that review before anything is co
 | Plan | Source |
 |---|---|
 | Claude Code | the file TagTeam's status line writes on every reply (`%TEMP%/tagteam/uso-claude.json`) |
-| Codex | the official app-server (`account/rateLimits/read`), through TagTeam's client: % used of 5 h and 7 days |
+| Codex | the official app-server (`account/rateLimits/read`), through TagTeam's client: % used of 5 h and 7 days, once per account folder (`~/.codex`, `~/.codex-*` with an `auth.json`) |
 | Gemini (and Antigravity's separate "Claude and GPT models" quota) | `agy usage` (it reports what is **left**) |
 | Grok | the line the CLI logs on every run (`~/.grok/logs/unified.jsonl`, `creditUsagePercent` and the period end); the plan has no 5-hour window there |
 

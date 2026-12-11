@@ -127,10 +127,23 @@ py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fa
   own. A `Stop` hook in the `qualidade-ao-codar` skill (`escada_lembrete.py`) hands the stop back with the ladder
   command when that is missing.
 
-## Accounts the owner can switch
-`roteamento.json` → `contas_trocaveis` lists the AIs where the owner has several accounts (today: Codex). The weekly
-pace does not hold them back. When one comes back with `troque de conta` in its reason (5-hour window or week full),
-tell the owner in one line so he switches accounts, and keep going with the next AI meanwhile.
+## Several Codex accounts at once
+Each Codex account lives in its own folder, all logged in at the same time: `~/.codex` (the default) plus any
+`~/.codex-<name>` that has an `auth.json`. The Codex CLI picks the folder from `CODEX_HOME`, and the orchestrator sets
+it per call.
+- **Quota:** `cotas.py` reads every account (`codex`, `codex-2`…).
+- **Delegation:** `delegar.py` tries the accounts from the most to the least 5-hour headroom. An account that runs out
+  in the middle (quota error, nothing changed) passes the turn to the next account, then to the next AI.
+- **Debate:** when a slot has no model with quota (Gemini out, say), `debater.py` fills it with Codex from another
+  account and the other model of the Codex slot (Astra ↔ Sol). Two different models think less alike than two copies.
+- **Limits:** the AIs in `roteamento.json` → `contas_trocaveis` (today: Codex) go **until an account is really used up**
+  (100% of the 5-hour window or of the week), not to the 80% cap of the others, and the weekly pace does not hold them
+  back. Only when **every** account is full does the reason say `troque de conta`; then tell the owner in one line.
+- **Add an account:** run `CODEX_HOME=~/.codex-N codex login --device-auth` in the background. Paste the link and code
+  it prints in the chat. Device login uses no local port, so several can run at once. Check it with
+  `CODEX_HOME=~/.codex-N codex login status`.
+- **Never `codex logout`:** it drops an account another session may be using. The JSON and `registro/` name the
+  account by folder (`codex-2`), never by e-mail.
 
 ## Never
 - Put a secrets folder, a `.env` or a token in the request; paste a secret into it.
@@ -142,13 +155,14 @@ tell the owner in one line so he switches accounts, and keep going with the next
 | Symptom | Cause | Fix |
 |---|---|---|
 | `escada.py --ver` said `fable` while the Anthropic quota was almost gone | before 0.4.1 the preview showed the rung by complexity, not the real route | fixed: `--ver` shows `rota` (claude, externo or debate) from the same routing the run uses |
-| `sem_ia` | every AI above 80% of its 5-hour window, or its week is used up | wait for the renewal (`cotas.py` says when) or do it inline |
+| `sem_ia` | every AI above 80% of its 5-hour window (100% for each Codex account), or its week is used up | add a Codex account (see above), wait for the renewal (`cotas.py` says when) or do it inline |
 | Two parallel deliveries both built the same shared piece (schema, migration, model, a component) and collide | both requests quoted the shared contract, and each AI implemented all of it | in parallel requests, say which folder owns each shared file and list the files the other must NOT touch; review the overlap before merging |
 | Grok `Cannot use this model` | the CLI changed model names | `grok-4.7` plus `--esforco`; see `grok models` |
 | A delegated conversation shows up in Claude's resume list | the first request lost the `[orquestrador]` tag | `delegar.py` always starts the instruction with it; TagTeam 0.7.5+ skips those chats |
 | A read-only review comes back `mexeu_em_leitura` listing a file, but `git diff` shows nothing | Claude itself committed or edited in the delegated folder while the other AI was running, so the before/after snapshot changed | while a delegation runs, do not touch its folder (no commit, no edit); commit before delegating. Check `git diff` and `git log` before blaming the AI |
 | Grok receives `?` instead of accented letters | the prompt went as a command-line argument through a `.cmd` launcher | fixed: the prompt goes by `--prompt-file` (UTF-8) |
 | A delivered file gained a BOM on its first line (the diff shows a change in line 1 that is not yours) | the delegated AI wrote the file through a shell with a non-UTF-8 default encoding | in the review, check the first bytes of each delivered file (`head -c3 file \| od -c`) and strip the BOM before the commit; lost accents (`?` or U+FFFD in place of a letter) already come back as an alert |
-| `account/read failed … routing discovery` from Codex | stale login | `codex logout; codex login` |
+| `account/read failed … routing discovery` from Codex | stale login of one account | log that account in again: `CODEX_HOME=<its folder> codex login --device-auth` (never `codex logout` on an account another session may be using) |
+| `cotas.py` shows no `codex` row although the accounts are logged in | the quota server got the account folder as a path object; the process environment only takes text (before 0.5.0) | fixed: the folder goes as text |
 | Long read-only analysis (10k+ lines to read and report on) comes back `ok` but partial or empty, in under a minute | Codex `gpt-6.1-terra` low gives up on long reading (seen twice: 29 s and 61 s, "não li todos") | split the scope into ~5-10k-line parts and send them to Gemini Hydrogen (about 2 min each) or Codex Sol low (about 8 min); always check the report lists every file in scope |
 | A delivered "cannot be done" reason is false (e.g. "needs the external sync on" for an operation that never calls it), or the AI also edited entries outside its assigned list | the delegated AI guessed instead of reading the code, and a shared file let it touch neighbours | before accepting any "skipped"/"impossible" item, open the route or function it names and confirm the reason; when merging parallel deliveries of one shared file, merge per entry from the common base and, if both sides changed an entry, keep the one that actually does the work |

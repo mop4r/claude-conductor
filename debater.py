@@ -52,7 +52,7 @@ DEBATE_PADRAO = {
 SO_ACHA = ("Aponte cada defeito com arquivo:linha, o que quebra e em que cenário; não escreva o código da correção "
            "(quem corrige é outro).")
 
-PEDIDO_DEBATE = """Você participa de um debate técnico entre modelos de IA de empresas diferentes. Quem pergunta é o
+PEDIDO_DEBATE = """Você participa de um debate técnico entre modelos de IA. Quem pergunta é o
 revisor de uma mudança (outra IA), que quer uma conclusão definitiva e bem fundamentada. Seja adversarial: procure o
 que está errado, confira no código (arquivo:linha), não concorde por educação e não invente o que não conferiu.
 {so_acha}
@@ -103,27 +103,46 @@ def escolher_vaga(n, candidatos, estado_cotas, cfg, instalado):
     Cada candidato pode trazer o próprio `limite_5h` e `folga_minima` (o de ponta, mais apertados: ele come mais da
     mesma janela). Janela de 5 h ou semana cheia tiram o candidato; folga da semana baixa só deixa o último da lista,
     como último recurso (o mais barato), nunca o de ponta."""
-    por_ia = {c["ia"]: c for c in estado_cotas}
     p = Participante(vaga=n)
-    barrado_por_folga = []
+    ultimo_por_folga = None
     for i, cand in enumerate(candidatos):
         if not instalado(cand["ia"]):
             p.fora.append({**cand, "motivo": "CLI não instalado"})
             continue
-        motivo = delegar._motivo_fora(por_ia.get(cand["ia"]), cand.get("limite_5h", cfg["limite_5h"]),
-                                      cand.get("folga_minima", cfg["folga_minima"]), set(cfg.get("contas_trocaveis", ())))
+        cand, _, motivo = delegar.avaliar_candidato(cand, estado_cotas, cfg)
         if motivo is None:
             p.escolhido = cand
             if i > 0:
                 p.rebaixado = "; ".join(f"{f['modelo']}: {f['motivo']}" for f in p.fora) or "rebaixado"
             return p
         p.fora.append({**cand, "motivo": motivo})
-        if motivo.startswith("folga"):
-            barrado_por_folga.append(cand)
-    if barrado_por_folga and barrado_por_folga[-1] is candidatos[-1]:
-        p.escolhido = candidatos[-1]
+        if i == len(candidatos) - 1 and motivo.startswith("folga"):
+            ultimo_por_folga = cand
+    if ultimo_por_folga:
+        p.escolhido = ultimo_por_folga
         p.rebaixado = "último recurso: folga da semana baixa em todos os modelos da vaga"
     return p
+
+
+def escolher_vagas(estado, cfg, instalado):
+    """Escolhe os participantes da rodada e preenche vagas livres com o outro modelo Codex."""
+    listas = cfg["participantes"]
+    vagas = [escolher_vaga(n, c, estado, cfg, instalado) for n, c in enumerate(listas)]
+    titular = next((v for v in vagas if v.escolhido and v.escolhido["ia"] == "codex"), None)
+    contas = [c for c in estado if c["ia"] == "codex" and c.get("conta")]
+    if titular is None or not contas:
+        return vagas
+    for vaga in vagas:
+        if vaga.escolhido or not listas[vaga.vaga]:
+            continue
+        for modelo in listas[titular.vaga]:
+            if modelo["ia"] != "codex" or modelo["modelo"] == titular.escolhido["modelo"]:
+                continue
+            cand, _, motivo = delegar.avaliar_candidato(modelo, contas, cfg, evitar=titular.escolhido.get("conta"))
+            if motivo is None:
+                vaga.escolhido = {**cand, "substituta": listas[vaga.vaga][0]["ia"]}
+                break
+    return vagas
 
 
 def ler_veredito(texto):
@@ -144,7 +163,7 @@ def _blocos(respostas):
 def _chamar(amb, pasta, reg, ident, rodada, p, pergunta, anteriores, prazo_s):
     """Uma chamada de um participante, só leitura. Devolve o registro da resposta."""
     cand = p.escolhido
-    nome = f"debate-{ident}-r{rodada}-{cand['ia']}.md"
+    nome = f"debate-{ident}-r{rodada}-v{p.vaga}-{cand['ia']}.md"
     arq = pasta / ".orquestrador" / nome
     corpo = PEDIDO_DEBATE.format(pergunta=pergunta, so_acha=SO_ACHA, anteriores=ANTERIORES.format(blocos=_blocos(anteriores)) if anteriores else "")
     arq.write_text(delegar.PREAMBULO.format(pasta=pasta, skills=delegar.SKILLS.as_posix(), modo=delegar.MODO_LEITURA)
@@ -152,17 +171,18 @@ def _chamar(amb, pasta, reg, ident, rodada, p, pergunta, anteriores, prazo_s):
     try:
         instrucao = f"{clis.MARCA} Leia o arquivo .orquestrador/{nome} desta pasta e faça exatamente o que ele pede."
         cmd, modo = clis.comando(cand["ia"], cand["modelo"], cand.get("esforco"), pasta, so_leitura=True)
-        codigo, saida, seg = amb.rodar(cmd, modo, instrucao, pasta, prazo_s, {"ORQUESTRADOR": "1"})
+        codigo, saida, seg = amb.rodar(cmd, modo, instrucao, pasta, prazo_s, delegar.ambiente_cli(cand))
     finally:
         arq.unlink(missing_ok=True)
     texto, uso = clis.ler_resposta(saida)
-    (reg / f"r{rodada}-{cand['ia']}.txt").write_text(saida, encoding="utf-8")
+    (reg / f"r{rodada}-v{p.vaga}-{cand['ia']}.txt").write_text(saida, encoding="utf-8")
     veredito, consenso = ler_veredito(texto)
     status = "ok" if codigo == 0 and texto.strip() else ("cota_ou_conta" if clis.falha_de_conta(codigo, saida, texto)
                                                           else ("prazo" if codigo == -9 else "falhou"))
     return {"vaga": p.vaga, "ia": cand["ia"], "modelo": cand["modelo"], "esforco": cand.get("esforco"),
             "rebaixado": p.rebaixado, "status": status, "segundos": round(seg), "uso": uso,
-            "veredito": veredito, "consenso": consenso, "resposta": texto}
+            "veredito": veredito, "consenso": consenso, "resposta": texto,
+            **{k: cand[k] for k in ("conta", "substituta") if k in cand}}
 
 
 def debater(pasta, pergunta, rodadas=None, amb=None):
@@ -179,7 +199,7 @@ def debater(pasta, pergunta, rodadas=None, amb=None):
     with delegar.Trava(pasta, cfg["prazo_s"] * rodadas):
         for rodada in range(1, rodadas + 1):
             estado = amb.cotas()
-            vagas = [escolher_vaga(n, c, estado, cfg, amb.instalado) for n, c in enumerate(cfg["participantes"])]
+            vagas = escolher_vagas(estado, cfg, amb.instalado)
             for v in vagas:
                 fora_total += [{**f, "rodada": rodada} for f in v.fora]
             ativos = [v for v in vagas if v.escolhido]
@@ -229,6 +249,7 @@ def resumo(res):
             "rodadas": [{"rodada": rd["rodada"],
                          "respostas": [{k: r.get(k) for k in ("ia", "modelo", "rebaixado", "status", "veredito",
                                                               "consenso", "segundos")}
+                                       | {k: r[k] for k in ("conta", "substituta") if k in r}
                                        | {"resposta": (r.get("resposta") or "")[-3000:]} for r in rd["respostas"]]}
                         for rd in res["rodadas"]],
             "fora": [{k: f.get(k) for k in ("rodada", "ia", "modelo", "motivo")} for f in res["fora"]]}
@@ -249,7 +270,7 @@ def main(argv):
         if a.ver:
             cfg = config(delegar.ler_roteamento())
             estado = cotas.todas()
-            vagas = [escolher_vaga(n, c, estado, cfg, clis.instalado) for n, c in enumerate(cfg["participantes"])]
+            vagas = escolher_vagas(estado, cfg, clis.instalado)
             print(json.dumps([{"vaga": v.vaga, "escolhido": v.escolhido, "rebaixado": v.rebaixado, "fora": v.fora}
                               for v in vagas], ensure_ascii=False))
             return 0

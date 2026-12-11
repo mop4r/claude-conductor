@@ -27,6 +27,9 @@ implementing a task spent about **US$ 0.79** of Claude usage; delegating it and 
 - **Quota-aware.** It reads every plan's usage in % (5-hour window and week) and sends the task to whoever has the most
   headroom for the rest of the week, skipping any AI near its 5-hour limit. Expensive models (Gemini Neon and Carbon,
   Grok xhigh) stay out unless Claude asks for them.
+- **Several accounts of one AI.** Log in to more than one Codex account, one folder each (`~/.codex`, `~/.codex-2`…),
+  all at the same time. Delegation goes to the account with the most headroom and moves on to the next when one runs
+  out mid-task. When Gemini is out, the debate's second seat goes to Codex from another account, with another model.
 - **Your logins, no API keys.** Each AI runs through its official CLI (`codex exec`, `agy -p`, `grok -p`) with the
   login you already use, on the plan you already pay for.
 - **Safe fallbacks.** Out of quota or logged out before touching anything: the next AI takes over. Changed files and

@@ -53,18 +53,42 @@ def claude(agora):
         return None
 
 
+def contas_codex(raiz=None):
+    """Pastas de contas locais, com a padrão primeiro. Confere só a presença do arquivo."""
+    raiz = Path.home() if raiz is None else Path(raiz)
+    pastas = [raiz / ".codex", *sorted(raiz.glob(".codex-?*"), key=lambda p: p.name)]
+    contas = []
+    for pasta in pastas:
+        try:
+            if pasta.is_dir() and (pasta / "auth.json").is_file():
+                contas.append((pasta.name[1:], pasta))
+        except OSError:
+            continue
+    return contas
+
+
 def codex(agora):
+    if TAGTEAM is None:
+        return []
     try:
-        if TAGTEAM is None:
-            return None                     # sem o TagTeam não há cliente do app-server: sem leitura do Codex
-        sys.path.insert(0, str(TAGTEAM))
+        if str(TAGTEAM) not in sys.path:
+            sys.path.insert(0, str(TAGTEAM))
         import codex as tt_codex
-        with tt_codex.Servidor() as srv:
-            r = srv.chamar("account/rateLimits/read", {}).get("rateLimits") or {}
-        p, s = r.get("primary") or {}, r.get("secondary") or {}
-        return _linha("codex", p.get("usedPercent"), p.get("resetsAt"), s.get("usedPercent"), s.get("resetsAt"), agora)
     except Exception:  # noqa: BLE001 - cota é informativa; sem ela o orquestrador segue com cautela
-        return None
+        return []
+    linhas = []
+    for conta, home in contas_codex():
+        try:
+            with tt_codex.Servidor(home=str(home)) as srv:
+                r = srv.chamar("account/rateLimits/read", {}).get("rateLimits") or {}
+            p, s = r.get("primary") or {}, r.get("secondary") or {}
+            linha = _linha("codex", p.get("usedPercent"), p.get("resetsAt"), s.get("usedPercent"), s.get("resetsAt"), agora)
+            # várias contas: cada uma vai até acabar (decisão do dono, 11/12/2026)
+            linha["pode_delegar"] = all(u is None or u < 100 for u in (linha["usado_5h"], linha["usado_7d"]))
+            linhas.append({**linha, "conta": conta, "home": str(home)})
+        except Exception:  # noqa: BLE001 - uma conta indisponível não impede a leitura das demais
+            continue
+    return linhas
 
 
 def _iso(t):
@@ -94,7 +118,8 @@ def antigravity(agora):
 
 def todas():
     agora = time.time()
-    out = [x for x in (claude(agora), codex(agora)) if x] + antigravity(agora)
+    c = claude(agora)
+    out = ([c] if c else []) + codex(agora) + antigravity(agora)
     g = grok(agora)
     out.append(g or {"ia": "grok", "usado_5h": None, "usado_7d": None, "folga_semana": None, "pode_delegar": True})
     return out
@@ -177,7 +202,7 @@ def main(argv):
     print(f"{'IA':<16}{'5h usado':>9}  {'renova':<12}{'7d usado':>9}  {'renova':<12}{'folga sem.':>11}  delegar")
     for d in dados:
         f = lambda v: "-" if v is None else f"{v:.0f}%"
-        print(f"{d['ia']:<16}{f(d['usado_5h']):>9}  {_quando(d.get('renova_5h')):<12}{f(d['usado_7d']):>9}  "
+        print(f"{d.get('conta', d['ia']):<16}{f(d['usado_5h']):>9}  {_quando(d.get('renova_5h')):<12}{f(d['usado_7d']):>9}  "
               f"{_quando(d.get('renova_7d')):<12}{'-' if d['folga_semana'] is None else d['folga_semana']:>11}  "
               f"{'sim' if d['pode_delegar'] else 'NAO'}")
     return 0

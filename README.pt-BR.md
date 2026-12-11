@@ -27,6 +27,10 @@ gastou cerca de **US$ 0,07**, com a mesma qualidade vinda do Codex `gpt-6.2-sol`
 - **Atento à cota.** Lê o uso de cada plano em % (janela de 5 h e semana) e manda a tarefa para quem tem mais folga até
   o fim da semana, pulando a IA perto do limite de 5 h. Modelos caros (Gemini Neon e Carbon, Grok xhigh) ficam de fora,
   a não ser que o Claude peça.
+- **Várias contas da mesma IA.** Entre em mais de uma conta do Codex, uma pasta por conta (`~/.codex`,
+  `~/.codex-2`…), todas logadas ao mesmo tempo. A delegação vai para a conta com mais folga e passa para a próxima
+  quando uma acaba no meio da tarefa. Sem o Gemini, a segunda vaga do debate vai para o Codex de outra conta, com
+  outro modelo.
 - **Seus logins, sem chave de API.** Cada IA roda pelo CLI oficial (`codex exec`, `agy -p`, `grok -p`) com o login que
   você já usa, no plano que você já paga.
 - **Troca segura.** Sem cota ou sem login antes de mexer em algo: a próxima IA assume. Mexeu em arquivo e depois falhou:

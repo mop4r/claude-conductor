@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import sys
@@ -5,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clis  # noqa: E402
@@ -25,6 +28,45 @@ COTAS_BOAS = [cota("codex", 10, 20, 5), cota("gemini", 10, 20, 30), cota("grok",
 
 
 class Escolher(unittest.TestCase):
+    def test_codex_prioriza_menor_uso_em_5h_e_desempata_pela_semana(self):
+        estado = [
+            {**cota("codex", 20, 10, 5), "conta": "codex"},
+            {**cota("codex", 10, 20, 5), "conta": "codex-2"},
+            {**cota("codex", 10, 30, 5), "conta": "codex-3"},
+        ]
+        ordem, _ = delegar.escolher("medio", ROT, estado)
+        self.assertEqual(ordem[0]["conta"], "codex-2")
+
+    def test_conta_trocavel_vai_ate_acabar_e_pula_so_a_cheia(self):
+        # decisão do dono (11/12/2026): várias contas, cada uma até 100%, mesmo com limite menor no candidato
+        cand = {**ROT["tipos"]["medio"][0][0], "limite_5h": 60}
+        rot = {**ROT, "tipos": {"medio": [[cand]]}, "contas_trocaveis": ["codex"]}
+        estado = [{**cota("codex", 5, 100, 5), "conta": "codex"},
+                  {**cota("codex", 99, 10, 5), "conta": "codex-2"},
+                  {**cota("codex", 100, 20, 5), "conta": "codex-3"}]
+        ordem, fora = delegar.escolher("medio", rot, estado)
+        self.assertEqual([c["conta"] for c in ordem], ["codex-2"])
+        ordem, fora = delegar.escolher("medio", rot, estado[2:])
+        self.assertEqual(ordem, [])
+        self.assertIn("5 h", fora[0]["motivo"])
+
+    def test_cada_conta_apta_vira_uma_tentativa_na_ordem_da_folga(self):
+        rot = {**ROT, "contas_trocaveis": ["codex"]}
+        estado = [{**cota("codex", 70, 10, 5), "conta": "codex"},
+                  {**cota("codex", 10, 20, 5), "conta": "codex-2"},
+                  {**cota("codex", 40, 30, 5), "conta": "codex-3"},
+                  cota("gemini", 10, 20, 1), cota("grok", None, 40, 10)]
+        ordem, _ = delegar.escolher("medio", rot, estado)
+        self.assertEqual([c.get("conta", c["ia"]) for c in ordem], ["codex-2", "codex-3", "codex", "gemini", "grok"])
+
+    def test_codex_pede_troca_quando_todas_as_contas_estao_cheias(self):
+        rot = {**ROT, "contas_trocaveis": ["codex"]}
+        estado = [{**cota("codex", 100, 10, 5), "conta": "codex"},
+                  {**cota("codex", 2, 100, 5), "conta": "codex-2"}]
+        ordem, fora = delegar.escolher("medio", rot, estado)
+        self.assertNotIn("codex", [c["ia"] for c in ordem])
+        self.assertIn("troque de conta", fora[0]["motivo"])
+
     def test_dentro_do_grupo_vai_quem_tem_mais_folga(self):
         ordem, _ = delegar.escolher("medio", ROT, COTAS_BOAS)
         self.assertEqual([c["ia"] for c in ordem], ["gemini", "codex", "grok"])
@@ -83,12 +125,52 @@ class Delegar(unittest.TestCase):
         delegar.REGISTRO = self.reg_antigo
         self.tmp.cleanup()
 
-    def rodar(self, roteiro, tipo="medio", **kw):
+    def rodar(self, roteiro, tipo="medio", estado=COTAS_BOAS, **kw):
         cli = CLIFalso(roteiro)
-        amb = delegar.Ambiente(rot=ROT, estado_cotas=COTAS_BOAS, rodar=cli, agora=lambda: 1796700000.0,
+        amb = delegar.Ambiente(rot=ROT, estado_cotas=estado, rodar=cli, agora=lambda: 1796700000.0,
                                instalado=kw.pop("instalado", lambda _ia: True))
         res = delegar.delegar(self.pasta, "faça X", tipo, amb=amb, **kw)
         return res, cli
+
+    def test_roda_com_o_home_escolhido_e_registra_o_nome_da_conta(self):
+        home = str(self.pasta / ".codex-2")
+        estado = [{**cota("codex", 40, 10, 5), "conta": "codex", "home": str(self.pasta / ".codex")},
+                  {**cota("codex", 10, 20, 5), "conta": "codex-2", "home": home}]
+        res, cli = self.rodar([(None, 0, resposta_ok())], estado=estado)
+        self.assertEqual(cli.chamadas[0]["env"], {"ORQUESTRADOR": "1", "CODEX_HOME": home})
+        self.assertEqual(res["conta"], "codex-2")
+        self.assertEqual(res["tentativas"][0]["conta"], "codex-2")
+        for arquivo in (Path(res["registro"]) / "resultado.json", delegar.REGISTRO / "delegacoes.jsonl"):
+            self.assertEqual(json.loads(arquivo.read_text(encoding="utf-8"))["conta"], "codex-2")
+
+    def test_conta_que_acaba_no_meio_passa_a_vez_para_a_proxima_conta(self):
+        rot_antigo = ROT.get("contas_trocaveis")
+        ROT["contas_trocaveis"] = ["codex"]
+        try:
+            h1, h2 = str(self.pasta / ".codex"), str(self.pasta / ".codex-2")
+            estado = [{**cota("codex", 10, 10, 5), "conta": "codex", "home": h1},
+                      {**cota("codex", 50, 20, 5), "conta": "codex-2", "home": h2},
+                      cota("gemini", 10, 20, 1), cota("grok", None, 40, 10)]
+            res, cli = self.rodar([(None, 1, "Error: usage limit reached"), ("b.py", 0, resposta_ok())], estado=estado)
+        finally:
+            ROT.pop("contas_trocaveis") if rot_antigo is None else ROT.__setitem__("contas_trocaveis", rot_antigo)
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual([c["env"].get("CODEX_HOME") for c in cli.chamadas], [h1, h2])
+        self.assertEqual([t.get("conta") for t in res["tentativas"]], ["codex", "codex-2"])
+
+    def test_ver_mostra_a_conta_codex_com_modelo_fixo(self):
+        estado = [{**cota("codex", 40, 10, 5), "conta": "codex"},
+                  {**cota("codex", 10, 20, 5), "conta": "codex-2"}]
+        with (patch.object(delegar, "validar_pasta", return_value=self.pasta),
+              patch.object(delegar, "ler_pedido", return_value="faça X"),
+              patch.object(delegar, "ler_roteamento", return_value=ROT),
+              patch.object(delegar.cotas, "todas", return_value=estado),
+              patch.object(delegar, "delegar") as executar,
+              contextlib.redirect_stdout(io.StringIO()) as saida):
+            self.assertEqual(delegar.main(["--pasta", str(self.pasta), "--pedido", "p.md", "--ver",
+                                          "--ia", "codex", "--modelo", "c1"]), 0)
+            executar.assert_not_called()
+        self.assertEqual(json.loads(saida.getvalue())["candidatos"][0]["conta"], "codex-2")
 
     def test_cli_que_quebra_nao_deixa_pedido_nem_trava(self):
         def quebra(*_a):
