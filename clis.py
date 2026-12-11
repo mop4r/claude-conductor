@@ -157,13 +157,13 @@ def ler_resposta(saida):
 
 
 SINAIS_DE_COTA = ("usage limit", "rate limit", "rate_limit", "quota", "429", "limit reached", "too many requests",
-                  "exceeded your", "insufficient credits", "out of credits", "not signed in", "not authenticated",
-                  "account/read failed")
+                  "exceeded your", "insufficient credits", "out of credits")
+SINAIS_DE_CONTA = ("not signed in", "not authenticated", "account/read failed")
 
 
-def falha_de_conta(codigo, saida, texto):
-    """A IA nem trabalhou por falta de cota, login ou conta (vale tentar outra IA)."""
+def falha_de_conta(codigo, saida, texto, *, sinais=SINAIS_DE_COTA + SINAIS_DE_CONTA):
+    """Reconhece falhas de cota, login ou conta na saída do CLI."""
     if codigo == 0 and texto.strip():
         return False
     baixo = saida[-6000:].lower()
-    return any(s in baixo for s in SINAIS_DE_COTA)
+    return any(s in baixo for s in sinais)

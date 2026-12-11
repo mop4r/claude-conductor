@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -111,6 +112,12 @@ def resposta_ok(texto="pronto: fiz X"):
     return json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": texto}})
 
 
+SEM_CREDITOS = '\n'.join((
+    json.dumps({"type": "error", "message": "Your workspace is OUT OF CREDITS."}),
+    json.dumps({"type": "turn.failed"}),
+))
+
+
 class Delegar(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -143,7 +150,7 @@ class Delegar(unittest.TestCase):
         for arquivo in (Path(res["registro"]) / "resultado.json", delegar.REGISTRO / "delegacoes.jsonl"):
             self.assertEqual(json.loads(arquivo.read_text(encoding="utf-8"))["conta"], "codex-2")
 
-    def test_conta_que_acaba_no_meio_passa_a_vez_para_a_proxima_conta(self):
+    def test_conta_sem_creditos_antes_de_mudar_arquivos_passa_a_vez(self):
         rot_antigo = ROT.get("contas_trocaveis")
         ROT["contas_trocaveis"] = ["codex"]
         try:
@@ -151,12 +158,13 @@ class Delegar(unittest.TestCase):
             estado = [{**cota("codex", 10, 10, 5), "conta": "codex", "home": h1},
                       {**cota("codex", 50, 20, 5), "conta": "codex-2", "home": h2},
                       cota("gemini", 10, 20, 1), cota("grok", None, 40, 10)]
-            res, cli = self.rodar([(None, 1, "Error: usage limit reached"), ("b.py", 0, resposta_ok())], estado=estado)
+            res, cli = self.rodar([(None, 1, SEM_CREDITOS), ("b.py", 0, resposta_ok())], estado=estado)
         finally:
             ROT.pop("contas_trocaveis") if rot_antigo is None else ROT.__setitem__("contas_trocaveis", rot_antigo)
         self.assertEqual(res["status"], "ok")
         self.assertEqual([c["env"].get("CODEX_HOME") for c in cli.chamadas], [h1, h2])
         self.assertEqual([t.get("conta") for t in res["tentativas"]], ["codex", "codex-2"])
+        self.assertEqual(res["tentativas"][0]["status"], "cota_ou_conta")
 
     def test_ver_mostra_a_conta_codex_com_modelo_fixo(self):
         estado = [{**cota("codex", 40, 10, 5), "conta": "codex"},
@@ -198,10 +206,15 @@ class Delegar(unittest.TestCase):
         self.assertEqual(len(cli.chamadas), 2)
 
     def test_falha_depois_de_mexer_nao_passa_para_outra_ia(self):
-        res, cli = self.rodar([("b.py", 1, "Error: usage limit reached"), ("c.py", 0, resposta_ok())])
+        estado = [cota("codex", 10, 20, 30), cota("gemini", 10, 20, 5)]
+        res, cli = self.rodar([("b.py", 1, SEM_CREDITOS), ("c.py", 0, resposta_ok())], estado=estado)
         self.assertEqual(len(cli.chamadas), 1)
-        self.assertEqual(res["status"], "falhou")
+        self.assertEqual(res["ia"], "codex")
+        self.assertEqual(res["status"], "sem_cota_no_meio")
         self.assertEqual(res["arquivos"], ["b.py"])
+        self.assertIn("trabalho parcial", res["motivo"])
+        registro = Path(res["registro"]) / "resultado.json"
+        self.assertEqual(json.loads(registro.read_text(encoding="utf-8")), res)
 
     def test_todas_sem_cota(self):
         res, _ = self.rodar([(None, 1, "429 Too Many Requests")] * 3)
@@ -282,6 +295,34 @@ class Delegar(unittest.TestCase):
     def test_nenhum_cli_instalado(self):
         res, cli = self.rodar([], instalado=lambda _ia: False)
         self.assertEqual((res["status"], cli.chamadas), ("sem_ia", []))
+
+    def test_checar_divide_lista_longa_em_lotes(self):
+        nomes = [f"{'pasta com nome bem comprido/' * 3}arquivo-{i:03}.ts" for i in range(400)]
+        (self.pasta / nomes[0]).parent.mkdir(parents=True)
+        for nome in nomes:
+            (self.pasta / nome).write_text("ok", encoding="utf-8")
+        retorno = subprocess.CompletedProcess([], 0, stdout="arquivo.ts: 1: alerta\n" * 30)
+        with patch.object(delegar.subprocess, "run", return_value=retorno) as rodar, \
+                patch.object(delegar, "CHECADORES", [Path(sys.executable)]):
+            alertas = delegar._checar(self.pasta, nomes)
+        chamadas = [chamada.args[0] for chamada in rodar.call_args_list]
+        self.assertGreater(len(chamadas), 1)
+        self.assertTrue(all(len(subprocess.list2cmdline(c)) < delegar.LINHA_MAX for c in chamadas))
+        self.assertEqual([a for c in chamadas for a in c[3:]], [str(self.pasta / n) for n in nomes])
+        self.assertEqual(alertas, ["arquivo.ts: 1: alerta"] * 50)
+
+    def test_falha_do_checador_vira_alerta_e_grava_resultado(self):
+        for erro, detalhe in ((OSError("linha muito longa"), "linha muito longa"),
+                              (subprocess.TimeoutExpired([], 300), "prazo excedido")):
+            with self.subTest(erro=type(erro).__name__):
+                with patch.object(delegar.subprocess, "run", side_effect=erro), \
+                        patch.object(delegar, "CHECADORES", [Path(sys.executable)]):
+                    res, _ = self.rodar([("b.py", 0, resposta_ok())])
+                registro = Path(res["registro"]) / "resultado.json"
+                gravado = json.loads(registro.read_text(encoding="utf-8"))
+                self.assertEqual(gravado["status"], "ok")
+                self.assertEqual(gravado["alertas"], [f"{Path(sys.executable).name}: falha na checagem: {detalhe}"])
+                (self.pasta / "b.py").unlink()
 
     def test_acento_perdido_vira_alerta(self):
         (self.pasta / "pt.html").write_text("<p>c?digo, decis?es, n?o h? e configura??o</p>", encoding="utf-8")

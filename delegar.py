@@ -39,6 +39,8 @@ SKILLS = local.skills()
 SEGREDO = {"credenciais", "credentials", "secrets", ".ssh", ".gnupg", ".aws"}   # pastas que nunca vão para outra IA
 CHECADORES = [SKILLS / "seguranca-ao-codar" / "scripts" / "checar.py",
               SKILLS / "qualidade-ao-codar" / "scripts" / "checar_testes.py"]
+LINHA_MAX = 24_000
+ALERTAS_MAX = 50
 REGISTRO = AQUI / "registro"
 PEDIDO_MAX = 200_000
 TIPOS = ("pesado", "medio", "simples", "revisao")
@@ -127,7 +129,7 @@ def avaliar_candidato(cand, estado, cfg, evitar=None):
 
 def contas_aptas(cand, estado, cfg):
     """Todas as contas do Codex que passam nos limites, da mais folgada para a menos: cada uma vira uma tentativa, e
-    a conta que acaba no meio (falha de cota) passa a vez para a seguinte."""
+    a conta que fica sem cota passa a vez para a seguinte se não mexeu em arquivos."""
     linhas = [c for c in estado if c["ia"] == "codex" and c.get("conta")]
     if NOME_COTA[cand["ia"]] != "codex" or len(linhas) < 2:
         return []
@@ -343,6 +345,30 @@ def _acentos(pasta, arquivos):
     return alertas
 
 
+def _tamanho_linha(args):
+    # O Windows conta unidades UTF-16, inclusive para nomes com caracteres fora do BMP.
+    return len(subprocess.list2cmdline(args).encode("utf-16-le", errors="surrogatepass")) // 2
+
+
+def _lotes_checador(base, arquivos):
+    tamanho_base = _tamanho_linha(base)
+    lote = []
+    tamanho = tamanho_base
+    for arquivo in arquivos:
+        acrescimo = 1 + _tamanho_linha([arquivo])
+        if tamanho_base + acrescimo >= LINHA_MAX:
+            yield None
+            continue
+        if tamanho + acrescimo >= LINHA_MAX:
+            yield base + lote
+            lote = []
+            tamanho = tamanho_base
+        lote.append(arquivo)
+        tamanho += acrescimo
+    if lote:
+        yield base + lote
+
+
 def _checar(pasta, arquivos):
     existentes = [str(pasta / a) for a in arquivos if (pasta / a).is_file()]
     alertas = _acentos(pasta, arquivos)
@@ -351,9 +377,24 @@ def _checar(pasta, arquivos):
     for chk in CHECADORES:
         if not chk.is_file():
             continue
-        r = subprocess.run([sys.executable, "-I", str(chk), *existentes], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=300, check=False)
-        alertas += [l.strip() for l in r.stdout.splitlines() if l.count(": ") >= 2][:50]
+        falhas, achados = [], []
+        for args in _lotes_checador([sys.executable, "-I", str(chk)], existentes):
+            if args is None:
+                if len(falhas) < ALERTAS_MAX:
+                    falhas.append(f"{chk.name}: caminho excede o limite da linha de comando")
+                continue
+            try:
+                r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   timeout=300, check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                if len(falhas) < ALERTAS_MAX:
+                    detalhe = "prazo excedido" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
+                    falhas.append(f"{chk.name}: falha na checagem: {detalhe}")
+                continue
+            espaco = ALERTAS_MAX - len(achados)
+            if espaco:
+                achados.extend([l.strip() for l in r.stdout.splitlines() if l.count(": ") >= 2][:espaco])
+        alertas.extend((falhas + achados)[:ALERTAS_MAX])
     return alertas
 
 
@@ -451,6 +492,10 @@ def _tentar(candidatos, r, rodar):
             t["status"] = "cota_ou_conta"
             continue                           # nada mudou: dá para tentar outra IA sem misturar
         t["status"] = _status(codigo, texto, arquivos, r.so_leitura)
+        if t["status"] == "falhou" and arquivos and clis.falha_de_conta(
+                codigo, saida, texto, sinais=clis.SINAIS_DE_COTA):
+            t["status"] = "sem_cota_no_meio"
+            t["motivo"] = "A conta ficou sem cota no meio da tarefa e a pasta contém trabalho parcial."
         return {**t, "resposta": texto[-4000:]}, tentativas
     return None, tentativas
 
