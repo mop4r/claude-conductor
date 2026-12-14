@@ -111,6 +111,9 @@ BRACOS = {
     "grok": _cmd_grok("grok-4.7"),
     "grok-fast": _cmd_grok("grok-4.7-build-fast"),
     "grok-high-utf8": _cmd_grok("grok-4.7", "high"),   # 08/12: remedido com o pedido em UTF-8 (antes ia com acento estragado)
+    # 14/12/2026: segunda rodada dos dois empatados no topo, para separar o empate do ruído
+    "codex-sol-low-r2": _cmd_codex("gpt-6.2-sol", "low"),
+    "claude-haiku-low-r2": _cmd_claude("haiku", "low"),
     "claude-sonnet": _cmd_claude("sonnet"),
     "claude-opus": _cmd_claude("opus"),
 }
