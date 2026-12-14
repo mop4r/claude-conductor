@@ -4,8 +4,8 @@
   python -I modelos.py aviso           texto do aviso dos pendentes (sem rede); vazio quando não há
   python -I modelos.py visto <nome>    tira um pendente do aviso (ou --todos)
 
-Fontes: Codex (o models_cache.json de cada conta ~/.codex*), Antigravity (`agy models`) e Grok/Cursor (`grok models`).
-O Claude Code não lista modelos pela CLI: fica de fora. Na primeira checagem tudo o que existe vira conhecido, sem
+Fontes: Codex (o models_cache.json de cada conta ~/.codex*), Antigravity (`agy models`), Grok/Cursor (`grok models`) e
+Claude Code (os nomes que o próprio executável conhece, os mesmos que o /model mostra; a CLI não tem comando que liste). Na primeira checagem tudo o que existe vira conhecido, sem
 aviso. O estado fica em ~/.claude/claude-conductor-modelos.json (um por PC; a decisão sobre o modelo é do dono).
 """
 import json
@@ -67,7 +67,25 @@ def modelos_grok(texto=None):
     return nomes
 
 
-FONTES = {"codex": modelos_codex, "agy": modelos_agy, "grok": modelos_grok}
+CLAUDE_ID = re.compile(rb"claude-(opus|sonnet|haiku|fable)-(\d{1,2})(?:-(\d{1,2}))?(?![0-9])")
+
+
+def modelos_claude(dados=None):
+    """Os nomes de modelo que o executável do Claude Code conhece (família e versão, sem data nem sufixo)."""
+    if dados is None:
+        exe = shutil.which("claude")
+        try:
+            dados = Path(exe).read_bytes() if exe else b""
+        except OSError:
+            dados = b""
+    nomes = set()
+    for m in CLAUDE_ID.finditer(dados):
+        familia, maior, menor = m.group(1).decode(), m.group(2).decode(), m.group(3)
+        nomes.add(f"claude-{familia}-{maior}" + (f"-{menor.decode()}" if menor else ""))
+    return nomes
+
+
+FONTES = {"codex": modelos_codex, "agy": modelos_agy, "grok": modelos_grok, "claude": modelos_claude}
 
 
 def ler_estado(caminho=ESTADO):

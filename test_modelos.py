@@ -36,6 +36,12 @@ class Modelos(unittest.TestCase):
                                                      encoding="utf-8")
             self.assertEqual(modelos.modelos_codex(Path(t)), {"gpt-6.3-astra"})
 
+    def test_claude_le_os_nomes_do_executavel_sem_data_nem_lixo_grudado(self):
+        dados = (b"xxclaude-haiku-5-5claude-sonnet-5-5a..claude-opus-4-20250514-v1..claude-fable-5-2tier"
+                 b"..claude-opus-4-5xhighclaude-3-5-so..claude-sonnet-4-5-20250929")
+        self.assertEqual(modelos.modelos_claude(dados), {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-4",
+                                                          "claude-fable-5-2", "claude-opus-4-5", "claude-sonnet-4-5"})
+
     def test_visto_tira_do_aviso(self):
         with tempfile.TemporaryDirectory() as t:
             caminho = Path(t) / "estado.json"
