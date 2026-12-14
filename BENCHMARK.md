@@ -53,6 +53,19 @@ The broken accents were not what held Grok back: with a clean prompt and a real 
 tasks (`paginacao` and `resil-anexos` scored 0, cut at the deadline). Its place in the routing does not change: simple
 tasks at low effort, last resort for the others.
 
+### gpt-reserve (14 Dec 2026)
+A hidden Codex model ("Fast and affordable agentic coding model") that showed up in the catalogue on 14 Dec. Same 6
+tasks, low effort, against Sol low in the same run (alternated, so each run has its own quota reading), same blind Opus
+review:
+
+| Arm | Score | Approved | s/task | 5-h window/task | week/task |
+|---|---|---|---|---|---|
+| Codex gpt-6.2-sol low | 8.2 | 5/6 | 131 | 1.5 pt | 0.17 pt |
+| Codex gpt-reserve low | 6.0 | 1/6 | 97 | 0.7 pt | 0.17 pt |
+
+Half the 5-hour window and a bit faster, but it misses the hard cases (paginacao, cache-aviso, post-repete: 5).
+Not added to the routing: Sol low stays the default for code.
+
 ## Conclusions
 1. **More effort did not buy quality on these tasks.** Sol low = medium = high (7.8–8.0) at half the 5-hour window of
    high; Terra scores 7.3 at low, high and xhigh; on Gemini, hydrogen low (7.2) beat medium (6.3) and high (5.7). Higher
