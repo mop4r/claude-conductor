@@ -156,6 +156,8 @@ it per call.
 |---|---|---|
 | `escada.py --ver` said `fable` while the Anthropic quota was almost gone | before 0.4.1 the preview showed the rung by complexity, not the real route | fixed: `--ver` shows `rota` (claude, externo or debate) from the same routing the run uses |
 | `sem_ia` | every AI above 80% of its 5-hour window (100% for each Codex account), or its week is used up | add a Codex account (see above), wait for the renewal (`cotas.py` says when) or do it inline |
+| `teste.fim` says `comando não encontrado: mvn` (or `gradle`, `npx`) on Windows | `--teste` runs without a shell, and on Windows these tools are `.cmd` launchers | write the launcher name: `mvn.cmd`, `gradle.bat`, `npx.cmd`, `npm.cmd`; set `JAVA_HOME` (or other env) in the shell that starts `delegar.py`, it is inherited |
+| `status: falhou`, no file changed, `saida-codex.txt` ends in `stream disconnected before completion` after `Reconnecting... 5/5` | provider-side error on the OpenAI stream, not the request | run the same delegation again (same request); if it repeats, wait a few minutes or let it fall to another account |
 | Two parallel deliveries both built the same shared piece (schema, migration, model, a component) and collide | both requests quoted the shared contract, and each AI implemented all of it | in parallel requests, say which folder owns each shared file and list the files the other must NOT touch; review the overlap before merging |
 | Grok `Cannot use this model` | the CLI changed model names | `grok-4.7` plus `--esforco`; see `grok models` |
 | A delegated conversation shows up in Claude's resume list | the first request lost the `[orquestrador]` tag | `delegar.py` always starts the instruction with it; TagTeam 0.7.5+ skips those chats |
