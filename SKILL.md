@@ -61,7 +61,7 @@ answer. It runs the other AIs' CLIs read-only, like a `revisao` delegation: it i
 ```
 python -I <this skill>/debater.py --pasta <code folder> --pergunta <question.md> [--rodadas 2] [--ver]
 ```
-- **Who:** by default Codex `gpt-6.2-astra` and Gemini `gemini-4-carbon-medium` (`roteamento.json`, key `debate`).
+- **Who:** by default Codex `gpt-6.3-astra` and Gemini `gemini-4-carbon-medium` (`roteamento.json`, key `debate`).
   Round 1: each answers alone, with evidence. Round 2 and on: each sees every answer of the round before and says
   whether it agrees, with the evidence that decides. It stops at consensus (everyone says `CONSENSO: sim` after seeing
   the others) or at the cap (`rodadas`, at most `rodadas_max` = 3).

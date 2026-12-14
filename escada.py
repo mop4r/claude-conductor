@@ -54,7 +54,7 @@ ESCADA_PADRAO = {
     "prazo_s": {"opus": 1500, "fable": 2400, "externo": 1500},
     # quem faz o papel do Opus quando falta cota da Anthropic: o primeiro com cota, de ponta primeiro
     "externo": [
-        {"ia": "codex", "modelo": "gpt-6.2-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+        {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
         {"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": None, "limite_5h": 55, "folga_minima": -10},
         {"ia": "gemini", "modelo": "gemini-4-neon-high", "esforco": None, "limite_5h": 50, "folga_minima": -5},
         {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},

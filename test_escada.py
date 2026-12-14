@@ -72,7 +72,7 @@ class Escada(unittest.TestCase):
         previa = escada.previa("haiku", "alta", escada.config(rot), estado, 1, lambda _: True)
         self.assertEqual((previa["rota"], previa["desempate"]), ("debate", "fable"))
         self.assertEqual([(p["modelo"], p["conta"]) for p in previa["participantes"]],
-                         [("gpt-6.2-astra", "codex"), ("gpt-6.2-sol", "codex-2")])
+                         [("gpt-6.3-astra", "codex"), ("gpt-6.2-sol", "codex-2")])
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -265,7 +265,7 @@ class Escada(unittest.TestCase):
         estado = [{"ia": "codex", "usado_5h": 25, "usado_7d": 73, "folga_semana": -33},
                   {"ia": "gemini", "usado_5h": 6, "usado_7d": 65, "folga_semana": -26}]
         cand, _ = escada.escolher_externo(estado, cfg, lambda ia: True)
-        self.assertEqual((cand["ia"], cand["modelo"]), ("codex", "gpt-6.2-astra"))
+        self.assertEqual((cand["ia"], cand["modelo"]), ("codex", "gpt-6.3-astra"))
         self.assertNotIn("rebaixado", cand)
         estado[0]["usado_5h"] = 99
         self.assertIsNone(delegar._motivo_fora(estado[0], 60, -10, set(cfg["contas_trocaveis"])), "vai até acabar")

@@ -3,7 +3,7 @@
 Uso típico, de dentro de uma revisão:
     python -I debater.py --pasta <pasta do código> --pergunta <pergunta.md> [--rodadas 2] [--ver]
 
-1. Cada participante (por padrão Codex `gpt-6.2-astra` e Gemini `gemini-4-carbon-medium`, em `roteamento.json`,
+1. Cada participante (por padrão Codex `gpt-6.3-astra` e Gemini `gemini-4-carbon-medium`, em `roteamento.json`,
    chave `debate`) recebe a pergunta, só para leitura, na pasta do código, e responde com evidência.
 2. A partir da segunda rodada, cada um recebe as respostas de todos da rodada anterior e diz se concorda, com a
    evidência que decide. Termina quando todos dizem `CONSENSO: sim` ou no teto de rodadas.
@@ -40,7 +40,7 @@ DEBATE_PADRAO = {
     "rodadas_max": 3,
     "prazo_s": 1500,
     "participantes": [
-        [{"ia": "codex", "modelo": "gpt-6.2-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+        [{"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
          {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}],
         [{"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": None, "limite_5h": 55, "folga_minima": -10},
          {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": None}],

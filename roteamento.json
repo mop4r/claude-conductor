@@ -15,7 +15,7 @@
     "chamadas_max": 6,
     "prazo_s": {"opus": 1500, "fable": 2400, "externo": 1500},
     "externo": [
-      {"ia": "codex", "modelo": "gpt-6.2-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+      {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
       {"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": null, "limite_5h": 55, "folga_minima": -10},
       {"ia": "gemini", "modelo": "gemini-4-neon-high", "esforco": null, "limite_5h": 50, "folga_minima": -5},
       {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},
@@ -30,7 +30,7 @@
     "rodadas_max": 3,
     "prazo_s": 1500,
     "participantes": [
-      [{"ia": "codex", "modelo": "gpt-6.2-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+      [{"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}],
       [{"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": null, "limite_5h": 55, "folga_minima": -10},
        {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}]
