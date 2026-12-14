@@ -69,7 +69,7 @@ class Escada(unittest.TestCase):
         rot = delegar.ler_roteamento()
         estado = [CLAUDE_BOM, {**cota("codex", 10, 20, 5), "conta": "codex"},
                   {**cota("codex", 20, 20, 5), "conta": "codex-2"}, cota("gemini", 90, 20, 5)]
-        previa = escada.previa("haiku", "alta", escada.config(rot), estado, 1, lambda _: True)
+        previa = escada.previa("haiku", "critica", escada.config(rot), estado, 1, lambda _: True)
         self.assertEqual((previa["rota"], previa["desempate"]), ("debate", "fable"))
         self.assertEqual([(p["modelo"], p["conta"]) for p in previa["participantes"]],
                          [("gpt-6.3-astra", "codex"), ("gpt-6.2-sol", "codex-2")])
@@ -242,7 +242,16 @@ class Escada(unittest.TestCase):
         cfg = escada.config(delegar.ler_roteamento())
         self.assertEqual(cfg["claude"]["fable"]["limite_5h"], 50)
         self.assertTrue(cfg["fable_so_desempate"])
-        self.assertEqual(cfg["complexidade"], {"media": "opus", "alta": "debate", "critica": "debate"})
+        self.assertEqual(cfg["complexidade"], {"media": "opus", "alta": "externo", "critica": "debate"})
+
+    def test_alta_vai_ao_revisor_externo_unico_e_critica_ao_debate(self):
+        cfg = escada.config(delegar.ler_roteamento())
+        tipo, degrau, porque = escada.rotear("opus", "alta", cfg, [], 1)
+        self.assertEqual((tipo, degrau), ("externo", None))
+        self.assertIn("revisor externo único", porque)
+        self.assertEqual(escada.rotear("opus", "critica", cfg, [], 1)[0], "debate")
+        # de quem já é Haiku, a alta também vai direto ao externo, sem passar pelo Opus
+        self.assertEqual(escada.rotear("haiku", "alta", cfg, [], 1)[0], "externo")
 
     def test_desempate_respeita_o_teto_de_chamadas_da_cadeia(self):
         env = {"ESCADA_CADEIA": "cadeia-teste-5", "ESCADA_NIVEL": "0"}

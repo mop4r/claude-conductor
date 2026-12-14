@@ -77,18 +77,20 @@ MODELO_OK = re.compile(r"^[a-z0-9][a-z0-9.-]{1,60}$")
 
 
 def braco(nome):
-    """Braço pelo nome: os fixos de BRACOS, ou <cli>@<modelo>[@<esforço>] (cli: codex, agy, grok)."""
+    """Braço pelo nome: os fixos de BRACOS, ou <cli>@<modelo>[@<esforço>] (cli: codex, agy, grok, claude)."""
     if nome in BRACOS:
         return BRACOS[nome]
     partes = nome.split("@")
     if len(partes) not in (2, 3) or not MODELO_OK.match(partes[1]) or (len(partes) == 3 and partes[2] not in ESFORCOS):
         return None
-    fab = {"codex": _cmd_codex, "agy": _cmd_agy, "grok": _cmd_grok}.get(partes[0])
+    fab = {"codex": _cmd_codex, "agy": _cmd_agy, "grok": _cmd_grok, "claude": _cmd_claude}.get(partes[0])
     return fab and fab(partes[1], partes[2] if len(partes) == 3 else None)
 
 
-def _cmd_claude(modelo):
-    return lambda pasta: ([_exe("claude"), "-p", "--model", modelo, "--setting-sources", "project",
+def _cmd_claude(modelo, esforco=None):
+    # o esforço vai pelo --effort do Claude Code (low, medium, high, xhigh, max)
+    extra = ["--effort", esforco] if esforco else []
+    return lambda pasta: ([_exe("claude"), "-p", "--model", modelo, *extra, "--setting-sources", "project",
                            "--no-session-persistence", "--strict-mcp-config", "--output-format", "json",
                            "--permission-mode", "acceptEdits", "--allowedTools", "Skill", "Read", "Write", "Edit",
                            "Glob", "Grep", "Bash(python:*)", "Bash(node:*)"], "stdin")
@@ -236,7 +238,9 @@ def _cota_no_fim(b, cota):
     # o benchmark não pode comer o plano da semana nem estourar a janela de 5 h (regra do projeto)
     if b.startswith(("codex", "claude")):
         return (cota.get("5h") or 0) >= LIMITE_5H or (cota.get("7d") or 0) >= LIMITE_7D
-    return cota.get("gemini_5h", 100) <= 100 - LIMITE_5H or cota.get("gemini_7d", 100) <= 100 - LIMITE_7D
+    # no agy, os modelos da Anthropic têm janelas próprias, separadas das do Gemini
+    grupo = "claude" if "@claude-" in b else "gemini"
+    return cota.get(f"{grupo}_5h", 100) <= 100 - LIMITE_5H or cota.get(f"{grupo}_7d", 100) <= 100 - LIMITE_7D
 
 
 def cota_grok():
@@ -424,8 +428,9 @@ def _delta_cota(j):
     a, d = j.get("cota_antes"), j.get("cota_depois")
     if not a or not d:
         return None
-    if "gemini_5h" in a:   # agy informa o que RESTA
-        return (a.get("gemini_5h", 0) - d.get("gemini_5h", 0), a.get("gemini_7d", 0) - d.get("gemini_7d", 0))
+    if "gemini_5h" in a or "claude_5h" in a:   # agy informa o que RESTA; os modelos da Anthropic têm janelas próprias
+        g = "claude" if "@claude-" in j.get("braco", "") else "gemini"
+        return (a.get(f"{g}_5h", 0) - d.get(f"{g}_5h", 0), a.get(f"{g}_7d", 0) - d.get(f"{g}_7d", 0))
     return ((d.get("5h") or 0) - (a.get("5h") or 0), (d.get("7d") or 0) - (a.get("7d") or 0))
 
 

@@ -44,7 +44,7 @@ ALERTAS_MAX = 50
 REGISTRO = AQUI / "registro"
 PEDIDO_MAX = 200_000
 TIPOS = ("pesado", "medio", "simples", "revisao")
-NOME_COTA = {"codex": "codex", "gemini": "gemini", "grok": "grok"}
+NOME_COTA = {"codex": "codex", "gemini": "gemini", "grok": "grok", "claude": "claude-code"}
 FORA_DA_COMPARACAO = {".git", "node_modules", ".orquestrador", "__pycache__", ".venv", "dist", "build", "target"}
 
 PREAMBULO = """Esta tarefa foi delegada a você por um orquestrador (outra IA), que vai revisar o resultado.

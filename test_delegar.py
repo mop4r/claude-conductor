@@ -466,6 +466,24 @@ class RodarDeVerdade(unittest.TestCase):
         cmd, modo = clis.comando("grok", "grok-4.7", "low", Path("."))
         self.assertEqual((cmd[-1], modo), ("--prompt-file", "arquivo"))
 
+    def test_claude_recebe_modelo_esforco_e_so_leitura_nas_revisoes(self):
+        cmd, modo = clis.comando("claude", "haiku", "low", Path("."))
+        self.assertEqual(modo, "stdin")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "haiku")
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "low")
+        self.assertIn("--dangerously-skip-permissions", cmd)
+        self.assertIn("project", cmd, "sem as configurações do usuário (ganchos, memória)")
+        leitura, _ = clis.comando("claude", "haiku", "low", Path("."), so_leitura=True)
+        self.assertNotIn("--dangerously-skip-permissions", leitura)
+        self.assertNotIn("Edit", leitura)
+        self.assertEqual(leitura[leitura.index("--permission-mode") + 1], "dontAsk")
+
+    def test_claude_le_a_cota_do_plano_do_claude_code(self):
+        self.assertEqual(delegar.NOME_COTA["claude"], "claude-code")
+        texto, uso = clis.ler_resposta('{"type": "result", "result": "feito", "total_cost_usd": 0.03,'
+                                       ' "usage": {"input_tokens": 10, "output_tokens": 5}}')
+        self.assertEqual((texto, uso["entrada"], uso["saida"]), ("feito", 10, 5))
+
     def test_prazo_estourado_encerra_e_devolve_menos_9(self):
         with tempfile.TemporaryDirectory() as t:
             # sleep proposital: é o filho que demora, e o teste prova que o prazo o encerra

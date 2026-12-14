@@ -55,7 +55,7 @@ CONFERIR = BASE + ("Um colega corrigiu defeitos nesta pasta. Confira o diff (git
 
 LEITURA = ["Read", "Glob", "Grep", "Bash(py:*)", "Bash(git diff:*)", "Bash(git status:*)"]
 ESCRITA = LEITURA + ["Edit", "Write"]
-MODELOS = {"fable": "fable", "opus": "opus", "sonnet": "sonnet"}
+MODELOS = {"fable": "fable", "opus": "opus", "sonnet": "sonnet", "haiku": "haiku"}
 
 FLUXOS = {
     "A": [("revisar", "fable", "acha"), ("corrigir", "opus")],
@@ -63,7 +63,71 @@ FLUXOS = {
     "B2": [("revisar", "fable", "sugere"), ("corrigir", "sonnet"), ("conferir", "opus")],
     "B3": [("revisar", "fable", "sugere"), ("corrigir", "codex"), ("conferir", "opus")],
     "C": [("revisar", "fable", "corrige"), ("conferir", "opus")],
+    # 14/12/2026: quem acha (sem sugerir), com o mesmo corretor barato para todos (Codex Sol low)
+    "R-opusagy": [("revisar", "agy:claude-opus-5-5-high", "acha"), ("corrigir", "codex")],
+    "R-sonnetagy": [("revisar", "agy:claude-sonnet-5-5-high", "acha"), ("corrigir", "codex")],
+    "R-astra63": [("revisar", "codex:gpt-6.3-astra", "acha"), ("corrigir", "codex")],
+    "R-debate": [("revisar", "debate", "acha"), ("corrigir", "codex")],
+    "R-opus": [("revisar", "opus", "acha"), ("corrigir", "codex")],
+    "R-sonnet": [("revisar", "sonnet", "acha"), ("corrigir", "codex")],
+    "R-haiku": [("revisar", "haiku", "acha"), ("corrigir", "codex")],
 }
+
+
+def _texto_do_debate(j):
+    """As respostas inteiras da última rodada do debate, lidas do registro (o JSON do debater corta cada uma)."""
+    reg = j.get("registro")
+    if not reg or not Path(reg).is_dir():
+        return ""
+    rodadas = sorted({f.name.split("-")[0] for f in Path(reg).glob("r*-*.txt")})
+    if not rodadas:
+        return ""
+    partes = []
+    for f in sorted(Path(reg).glob(f"{rodadas[-1]}-*.txt")):
+        ultimo = ""
+        for linha in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                item = (json.loads(linha).get("item") or {})
+            except ValueError:
+                continue
+            if item.get("type") == "agent_message" and item.get("phase") != "commentary":
+                ultimo = item.get("text") or ultimo
+        if ultimo:
+            partes.append(f"--- {f.stem} ---\n{ultimo}")
+    return "\n\n".join(partes)
+
+
+def revisor_externo(quem, prompt, pasta):
+    """Revisão só de leitura fora do plano do Claude Code: agy:<modelo>, codex:<modelo> ou debate."""
+    t = time.time()
+    if quem.startswith("agy:"):
+        cmd = [shutil.which("agy") or "agy", "--model", quem[4:], "--output-format", "json",
+               "--settings", json.dumps({"permissions": {"allow": ["read_file(*)"]}}), "--add-dir", str(pasta), "-p", prompt]
+        p = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=PRAZO, stdin=subprocess.DEVNULL)
+        try:
+            j = json.loads(p.stdout)
+            texto = j.get("result") or j.get("response") or j.get("text") or ""
+        except ValueError:
+            texto = p.stdout[-20000:]
+        return {"modelo": quem, "segundos": round(time.time() - t), "texto": texto, "erro": None if texto else (p.stderr or "")[-800:]}
+    pedido = pasta.parent / f"{pasta.name}-revisao.md"
+    pedido.write_text(prompt, encoding="utf-8")
+    if quem == "debate":
+        cmd = [sys.executable, "-I", str(RAIZ / "debater.py"), "--pasta", str(pasta), "--pergunta", str(pedido)]
+    else:
+        cmd = [sys.executable, "-I", str(RAIZ / "delegar.py"), "--pasta", str(pasta), "--pedido", str(pedido),
+               "--tipo", "revisao", "--ia", "codex", "--modelo", quem.split(":", 1)[1], "--esforco", "medium"]
+    antes = cota_codex()
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=PRAZO,
+                       stdin=subprocess.DEVNULL)
+    try:
+        j = json.loads(p.stdout.strip().splitlines()[-1]) if quem != "debate" else json.loads(p.stdout)
+    except (ValueError, IndexError):
+        j = {"erro": (p.stderr or p.stdout)[-800:]}
+    texto = j.get("resposta") or _texto_do_debate(j) or json.dumps(j, ensure_ascii=False)[:30000]
+    return {"modelo": quem, "segundos": round(time.time() - t), "texto": texto, "status": j.get("status"),
+            "cota_antes": antes, "cota_depois": cota_codex()}
 
 
 def claude(modelo, prompt, pasta, escreve):
@@ -146,7 +210,10 @@ def rodar(fluxo, rep):
     passos, relatorio = [], ""
     for passo in FLUXOS[fluxo]:
         if passo[0] == "revisar":
-            r = claude(passo[1], _p(REVISAR[passo[2]]), pasta, escreve=passo[2] == "corrige")
+            if passo[1] in MODELOS:
+                r = claude(passo[1], _p(REVISAR[passo[2]]), pasta, escreve=passo[2] == "corrige")
+            else:
+                r = revisor_externo(passo[1], _p(REVISAR[passo[2]]), pasta)
             relatorio = r.get("texto", "")
             if passo[2] != "corrige":
                 r["mexeu"] = bool(git(pasta, "status", "--porcelain").strip())

@@ -147,6 +147,10 @@ def destino(de, complexidade, cfg, final=False):
     if final:
         return "debate" if de == "fable" else "fable"
     nome = cfg["complexidade"][complexidade]
+    if nome == "externo":
+        # 14/12/2026: um revisor de ponta de outra IA sozinho achou na mudança real o que o debate achava, com um quarto
+        # das chamadas (BENCHMARK.md); o debate fica para a complexidade que ainda o pede e para o achado em disputa
+        return "externo"
     alvo = len(NIVEIS) if nome == "debate" else RANK[nome]
     if de in RANK:
         alvo = max(alvo, RANK[de] + 1)
@@ -173,6 +177,8 @@ def rotear(de, complexidade, cfg, estado, idade, final=False):
     da Anthropic, "debate" acima do Fable ou no lugar dele sem cota (a não ser que quem pediu esteja abaixo do Opus e o
     Opus ainda tenha cota: aí o Opus responde)."""
     alvo = destino(de, complexidade, cfg, final)
+    if alvo == "externo":
+        return "externo", None, f"complexidade {complexidade}, pedido de {de}: revisor externo único"
     if alvo == "debate":
         return "debate", None, f"complexidade {complexidade}, pedido de {de}: debate (o Fable só desempata)"
     motivo = claude_bloqueado(alvo, estado, idade, cfg)

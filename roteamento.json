@@ -7,7 +7,7 @@
   "prazo_s": {"pesado": 2400, "medio": 1500, "simples": 900, "revisao": 900},
   "escada": {
     "_leia": "escada.py: the review ladder. complexidade = which rung answers first (rungs can be skipped; debate = the other AIs' frontier models). fable_so_desempate = Fable is never a direct destination: it only breaks a debate without consensus or does the final confirmation (--confirmacao-final). claude = the Anthropic quota limits of each Claude rung (one subscription for all four; the more expensive rung needs more headroom). externo = who plays the Opus rung when the Anthropic quota is tight, frontier first, each within its own limits. A Claude quota reading older than cota_velha_min counts as unknown.",
-    "complexidade": {"media": "opus", "alta": "debate", "critica": "debate"},
+    "complexidade": {"media": "opus", "alta": "externo", "critica": "debate"},
     "fable_so_desempate": true,
     "claude": {"opus": {"limite_5h": 85, "folga_minima": -20}, "fable": {"limite_5h": 50, "folga_minima": -10}},
     "cota_velha_min": 30,
@@ -37,27 +37,31 @@
     ]
   },
   "tipos": {
+    "_leia": "14/12/2026 (BENCHMARK.md): Claude Haiku low empatou com o Codex Sol low nas tarefas difíceis (8,0 x 8,2) e nas fáceis (8,5 x 8,75), duas vezes mais rápido, no plano do Claude Code; fica no mesmo grupo do Sol, e quem tem mais folga vai primeiro. Limite de 60% na janela de 5 h do Claude para não faltar à sessão principal. Grok low serve no simples (8,25) e não no difícil (4,5 a 6,0).",
     "pesado": [
-      [{"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"}],
+      [{"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"},
+       {"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10}],
       [{"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"},
        {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}],
       [{"ia": "grok", "modelo": "grok-4.7", "esforco": "high"}]
     ],
     "medio": [
+      [{"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10},
+       {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"}],
       [{"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"},
        {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}],
-      [{"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"}],
-      [{"ia": "grok", "modelo": "grok-4.7", "esforco": "high"}]
+      [{"ia": "grok", "modelo": "grok-4.7", "esforco": "low"}]
     ],
     "simples": [
-      [{"ia": "grok", "modelo": "grok-4.7", "esforco": "low"},
+      [{"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10},
+       {"ia": "grok", "modelo": "grok-4.7", "esforco": "low"},
        {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}],
       [{"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"}]
     ],
     "revisao": [
+      [{"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10}],
       [{"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}],
-      [{"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}],
-      [{"ia": "grok", "modelo": "grok-4.7", "esforco": "high"}]
+      [{"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}]
     ]
   }
 }

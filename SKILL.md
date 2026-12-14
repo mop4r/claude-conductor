@@ -14,6 +14,9 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
 ## Rules
 - **Default: delegate.** Implementing a plan step, a fix, a test, a refactor, a search across many files, collecting
   logs, a conversion: send it to another AI with `delegar.py`. This is not a Claude subagent: it runs the other AI's CLI.
+- **Who writes the code (14 Dec 2026, `BENCHMARK.md`):** Codex Sol low and Claude Haiku low are in the same group
+  (equal score, Haiku twice as fast, on the Claude Code plan with a 60% cap on its 5-hour window); simple tasks also go
+  to Grok low and Gemini Hydrogen low. Sonnet and Opus through Antigravity are an emergency reserve (a tiny pool).
 - **Not worth delegating:** anything smaller than writing the request (a one- or two-line fix, a config tweak, a
   question). Do it inline.
 - **Stays with Claude:** spec, plan, architecture decisions, the review, anything that needs Claude's own MCP servers or
@@ -88,9 +91,11 @@ needs it, through `escada.py` (it is not a Claude subagent: it runs `claude -p` 
 ```
 py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fable> --complexidade <media|alta|critica> [--confirmacao-final] --pergunta <question.md | ->
 ```
-- **Which rung:** `media` goes straight to Opus; `alta` and `critica` go straight to the debate (`debater.py`) between
-  the frontier models of Codex and Gemini (skipping rungs is safer than climbing one by one); a caller already at or
-  above that rung goes one up, and from Opus the next rung is the debate. It never goes down.
+- **Which rung:** `media` goes straight to Opus; `alta` goes to one external frontier reviewer (gpt-6.3-astra, the
+  `externo` list: measured on 14 Dec 2026 it found on a real change what the debate found, in a quarter of the calls);
+  `critica` goes straight to the debate (`debater.py`) between the frontier models of Codex and Gemini (skipping rungs
+  is safer than climbing one by one); a caller already at or above that rung goes one up, and from Opus the next rung
+  is the debate. It never goes down.
 - **Fable only breaks ties** (since 10/12/2026: on 10/12 the debate found as many real defects as Fable rounds, at no
   Claude cost, while each Fable review round used 15 to 22% of the 5-hour window): it answers only when the debate
   ends without consensus, with a single answer or with none (it gets the debate's answers to decide), or with

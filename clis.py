@@ -12,13 +12,26 @@ import tempfile
 import time
 
 MARCA = "[orquestrador]"
-IAS = ("codex", "gemini", "grok")
+IAS = ("codex", "gemini", "grok", "claude")
 ESFORCOS = ("low", "medium", "high", "xhigh", "max")
 SAIDA_MAX = 400_000          # caracteres guardados da saída do CLI
 KILL_WIN = ["taskkill", "/T", "/F", "/PID"]
 
 
-EXE = {"codex": "codex", "gemini": "agy", "grok": "grok"}
+def _skills_claude():
+    """As skills que o pedido manda ler (qualidade-ao-codar, seguranca-ao-codar), para o Claude delegado poder abri-las."""
+    try:
+        import local
+        return local.skills()
+    except Exception:  # noqa: BLE001 - sem o local.py, as skills ficam na pasta padrão
+        from pathlib import Path
+        return Path.home() / ".claude" / "skills"
+
+
+SKILLS_CLAUDE = _skills_claude()
+
+
+EXE = {"codex": "codex", "gemini": "agy", "grok": "grok", "claude": "claude"}
 
 
 def instalado(ia):
@@ -54,6 +67,19 @@ def comando(ia, modelo, esforco, pasta, so_leitura=False):
             c += ["--reasoning-effort", esforco]
         # grok e um .cmd (o 2.x): o cmd.exe troca o acento do argumento por "?" e corta acima de 8191 caracteres
         return c + ["--prompt-file"], "arquivo"
+    if ia == "claude":
+        # 14/12/2026: Haiku low empatou com o Codex Sol low no benchmark (BENCHMARK.md) e gasta o plano do Claude Code.
+        # Sem as configurações do usuário (ganchos e memória dele não entram), sem salvar a sessão, sem MCP.
+        c = [_exe("claude"), "-p", "--model", modelo, "--setting-sources", "project", "--no-session-persistence",
+             "--strict-mcp-config", "--output-format", "json", "--add-dir", str(pasta), "--add-dir", str(SKILLS_CLAUDE)]
+        if esforco:
+            c += ["--effort", esforco]
+        if so_leitura:
+            c += ["--permission-mode", "dontAsk", "--allowedTools", "Read", "Glob", "Grep",
+                  "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
+        else:
+            c += ["--dangerously-skip-permissions"]
+        return c, "stdin"
     raise ValueError(f"IA desconhecida: {ia}")
 
 

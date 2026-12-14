@@ -66,6 +66,37 @@ review:
 Half the 5-hour window and a bit faster, but it misses the hard cases (paginacao, cache-aviso, post-repete: 5).
 Not added to the routing: Sol low stays the default for code.
 
+### Anthropic models through Claude Code and Antigravity, and the reviewers (14 Dec 2026)
+Same 6 hard tasks and blind Opus review; cost read before and after each run (Claude Code: the status-line file;
+Antigravity: `agy usage`, which has its own "Claude and GPT models" windows, separate from Gemini).
+
+| Arm | Score | Approved | s/task | Cost/task |
+|---|---|---|---|---|
+| Codex gpt-6.2-sol low | 8.2 | 5/6 | 131 | 1.5 pt of a Codex 5-h window |
+| **Claude Haiku low (Claude Code)** | **8.0** | 4/6 | **70** | **~0.2 pt of the Claude Code 5-h window** |
+| Claude Haiku high | 7.4 | 4/6 | 170 | ~0.8 pt |
+| Claude Haiku medium | 7.3 | 4/6 | 132 | ~0.7 pt |
+| Claude Sonnet low/medium/high (Antigravity) | 3 to 8 (6 runs) | 1/6 | 25-340 | ~16 pt of the agy Claude 5-h window and ~8 pt of its week |
+
+Easy tasks (`reserva`, `relogio`, `envio-tela`, `nulo-nao-e-zero`; `lista-dono` review does not finish for anyone):
+Sol low 8.75 (4/4, 105 s), Haiku low 8.5 (3/4, 55 s), Grok 4.7 low 8.25 (3/4, 136 s).
+
+Reviewers, find-only, same fixer (Codex Sol low): on the seeded projects (`bench/revisao`) Haiku, Sonnet, Opus, Codex
+gpt-6.3-astra alone and the debate all found every defect (7/7 and 10/10) and no bait, so that test no longer
+separates them. On a real, hard change (the first version of a 1 400-line feature with concurrency defects, whose
+first debate round found 4 high and 8 medium defects): Haiku found 2 of them, Sonnet 3, **gpt-6.3-astra alone 9**
+(all 4 high) plus 6 real ones the debate only found in later rounds, in one call of 181 s, against the debate's 4
+frontier calls.
+
+Decisions:
+1. Haiku low joins Codex Sol low in the same group for heavy and medium code (whichever has more weekly headroom goes
+   first), with a 60% limit on the Claude Code 5-hour window so the interactive session is never starved.
+2. Simple tasks: Haiku low, Grok 4.7 low and Gemini Hydrogen low in one group.
+3. Review ladder: `alta` goes to one external frontier reviewer (gpt-6.3-astra); the debate stays for `critica` and
+   for disputed findings. Read-only second opinions (`--tipo revisao`) also go to gpt-6.3-astra.
+4. Sonnet and Opus through Antigravity are an emergency reserve only: the pool there lasts about a dozen tasks a week.
+5. Higher effort still does not buy quality (Haiku high/medium below low), so low stays the default.
+
 ## Conclusions
 1. **More effort did not buy quality on these tasks.** Sol low = medium = high (7.8–8.0) at half the 5-hour window of
    high; Terra scores 7.3 at low, high and xhigh; on Gemini, hydrogen low (7.2) beat medium (6.3) and high (5.7). Higher
