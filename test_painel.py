@@ -209,6 +209,41 @@ class Painel(unittest.TestCase):
         self.assertIn("falha injetada", Path(revisor["arquivo"]).read_text(encoding="utf-8"))
         self.conferir_limpeza()
 
+    def test_copia_tem_prazo_proprio_maior_que_o_dos_comandos_git(self):
+        # Repositório grande numa máquina carregada leva mais de um minuto para o checkout da cópia.
+        prazos = []
+        original = subprocess.run
+
+        def run_espiao(cmd, *a, **k):
+            if "worktree" in cmd and "add" in cmd:
+                prazos.append(k.get("timeout"))
+            return original(cmd, *a, **k)
+
+        with patch.object(painel.subprocess, "run", side_effect=run_espiao):
+            codigo, _ = self.rodar()
+        self.assertEqual(codigo, 0)
+        self.assertTrue(prazos)
+        self.assertTrue(all(p == painel.PRAZO_COPIA for p in prazos))
+        self.assertGreater(painel.PRAZO_COPIA, painel.PRAZO_GIT)
+        self.conferir_limpeza()
+
+    def test_copia_interrompida_no_meio_do_checkout_sai_mesmo_travada(self):
+        # O "worktree add" que estoura o prazo deixa a cópia travada (locked); um --force só não a remove.
+        original = painel.git
+
+        def git_que_trava(pasta, *args, **k):
+            if args[:2] == ("worktree", "add"):
+                original(pasta, *args, **k)
+                original(pasta, "worktree", "lock", args[-2])
+                raise subprocess.TimeoutExpired(["git", *args], 1)
+            return original(pasta, *args, **k)
+
+        with patch.object(painel, "git", side_effect=git_que_trava):
+            codigo, stdout = self.rodar()
+        resultado = json.loads(stdout.strip().splitlines()[-1])
+        self.assertTrue(all(r["status"] == "prazo" for r in resultado["revisores"]))
+        self.conferir_limpeza()
+
     def test_ver_mostra_os_pedidos_sem_criar_worktree_nem_saida(self):
         with patch.object(painel, "git", wraps=painel.git) as git:
             codigo, stdout = self.rodar("--ver", "--front")

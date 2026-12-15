@@ -17,6 +17,8 @@ from debater import SO_ACHA  # noqa: E402
 from delegar import ErroDeUso, PEDIDO_MAX, ler_roteamento  # noqa: E402
 
 PRAZO_GIT = 60
+# A cópia de um repositório grande numa máquina carregada passa de um minuto só no checkout.
+PRAZO_COPIA = 600
 STATUS_DELEGAR = ("ok", "sem_ia", "prazo", "falhou", "mexeu_em_leitura", "sem_cota_no_meio", "erro_de_uso")
 
 RODADA1 = """A mudança em revisão é `git diff {base}...HEAD`. Leia o diff e o código em volta.
@@ -60,10 +62,10 @@ def extrair(texto_bruto):
     return resposta
 
 
-def git(pasta, *args):
+def git(pasta, *args, prazo=PRAZO_GIT):
     resultado = subprocess.run(
         ["git", "-C", str(pasta), *args], stdin=subprocess.DEVNULL, capture_output=True,
-        encoding="utf-8", errors="replace", timeout=PRAZO_GIT, check=True,
+        encoding="utf-8", errors="replace", timeout=prazo, check=True,
     )
     return resultado.stdout.strip()
 
@@ -130,7 +132,7 @@ def revisar(revisor, *, pasta, head, ident, pedido, prazo, rodar):
         if copia.exists() or copia.is_symlink():
             raise FileExistsError(f"caminho da cópia já existe: {copia}")
         tentou_criar = True
-        git(pasta, "worktree", "add", "--detach", str(copia), head)
+        git(pasta, "worktree", "add", "--detach", str(copia), head, prazo=PRAZO_COPIA)
         criada = True
         resultado = delegacao(rodar, copia, pedido, revisor, prazo)
         texto = texto_do_registro(resultado.get("registro"), revisor["ia"])
@@ -145,7 +147,8 @@ def revisar(revisor, *, pasta, head, ident, pedido, prazo, rodar):
     finally:
         if criada or (tentou_criar and copia.exists()):
             try:
-                git(pasta, "worktree", "remove", "--force", str(copia))
+                # dois --force: o "worktree add" interrompido deixa a cópia travada (locked)
+                git(pasta, "worktree", "remove", "--force", "--force", str(copia), prazo=PRAZO_COPIA)
             except (OSError, subprocess.SubprocessError) as erro:
                 print(f"Falha ao remover a worktree {copia}: {erro}", file=sys.stderr)
     segundos = resultado.get("segundos")
