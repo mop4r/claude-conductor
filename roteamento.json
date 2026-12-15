@@ -50,7 +50,7 @@
     ]
   },
   "painel": {
-    "rodada1": [["codex", "gpt-6.3-astra", "medium"], ["codex", "gpt-6.2-sol", "medium"], ["codex", "gpt-6.3-astra", "low"]],
+    "rodada1": [["codex", "gpt-6.3-astra", "medium"], ["codex", "gpt-6.2-sol", "medium"], ["codex", "gpt-6.2-sol", "low"]],
     "front": [["gemini", "gemini-4-hydrogen-high", null]],
     "rodada2": [["codex", "gpt-6.3-astra", "medium"], ["codex", "gpt-6.2-sol", "medium"]],
     "paralelo": 3,

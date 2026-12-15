@@ -235,6 +235,9 @@ class Graus(unittest.TestCase):
         texto = "1. **Alta · a trava**\n- [Média] o filtro\n- **Baixa**: nome\nseveridade: bloqueia\n"
         self.assertEqual(painel.graus(texto), {"bloqueia": 1, "alta": 1, "media": 1})
 
+    def test_titulo_com_travessao_conta(self):
+        self.assertEqual(painel.graus("### 1. Alta — o fanout\n### 2. Média — o filtro"), {"bloqueia": 0, "alta": 1, "media": 1})
+
     def test_texto_sem_achado_da_zero(self):
         self.assertEqual(painel.graus("Nada acima de baixa."), {"bloqueia": 0, "alta": 0, "media": 0})
 
