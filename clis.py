@@ -47,7 +47,11 @@ def comando(ia, modelo, esforco, pasta, so_leitura=False):
     """Lista de argumentos e como o prompt entra ("stdin" ou "arg")."""
     if ia == "codex":
         c = [_exe("codex"), "exec", "-m", modelo, "--skip-git-repo-check", "--json", "-C", str(pasta)]
-        c += ["-s", "read-only"] if so_leitura else ["--dangerously-bypass-approvals-and-sandbox"]
+        # CONDUCTOR_LEITURA_SEM_SANDBOX=1: o sandbox de leitura do Windows parou de abrir o terminal em sessões novas
+        # (15/12/2026, "setup helper exited with status 1"); a revisão roda como a escrita, e o delegar.py continua
+        # acusando qualquer arquivo mexido (mexeu_em_leitura). Só ligar enquanto o sandbox estiver quebrado.
+        sem_sandbox = so_leitura and os.environ.get("CONDUCTOR_LEITURA_SEM_SANDBOX") == "1"
+        c += ["-s", "read-only"] if so_leitura and not sem_sandbox else ["--dangerously-bypass-approvals-and-sandbox"]
         if esforco:
             c += ["-c", f"model_reasoning_effort={esforco}"]
         return c + ["-"], "stdin"
