@@ -48,6 +48,13 @@
       ]
     ]
   },
+  "painel": {
+    "rodada1": [["codex", "gpt-6.3-astra", "medium"], ["codex", "gpt-6.2-sol", "medium"], ["codex", "gpt-6.3-astra", "low"]],
+    "front": [["gemini", "gemini-4-hydrogen-high", null]],
+    "rodada2": [["codex", "gpt-6.3-astra", "medium"], ["codex", "gpt-6.2-sol", "medium"]],
+    "paralelo": 3,
+    "prazo_s": 2700
+  },
   "tipos": {
     "_leia": "14/12/2026 (BENCHMARK.md): Claude Haiku low empatou com o Codex Sol low nas tarefas difíceis (8,0 x 8,2) e nas fáceis (8,5 x 8,75), duas vezes mais rápido, no plano do Claude Code; fica no mesmo grupo do Sol, e quem tem mais folga vai primeiro. Limite de 60% na janela de 5 h do Claude para não faltar à sessão principal. Grok low serve no simples (8,25) e não no difícil (4,5 a 6,0). 14/12/2026: Grok 4.7 low-fast no simples (mesma nota do low, 40% mais rápido).",
     "pesado": [
