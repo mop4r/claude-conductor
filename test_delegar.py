@@ -122,7 +122,9 @@ class CLIFalso:
         self.chamadas = []
 
     def __call__(self, cmd, modo, prompt, cwd, prazo, env):
-        self.chamadas.append({"cmd": cmd, "prompt": prompt, "env": env})
+        nome_pedido = prompt.split()[4]
+        pedido = (Path(cwd) / nome_pedido).read_text(encoding="utf-8")
+        self.chamadas.append({"cmd": cmd, "prompt": prompt, "env": env, "pedido": pedido, "prazo": prazo})
         escreve, codigo, saida = self.roteiro.pop(0)
         if escreve:
             (Path(cwd) / escreve).write_text("feito\n", encoding="utf-8")
@@ -142,8 +144,8 @@ SEM_CREDITOS = '\n'.join((
 class Delegar(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.pasta = Path(self.tmp.name) / "proj"
-        self.pasta.mkdir()
+        self.pasta = Path(self.tmp.name) / "workspace" / "proj"
+        self.pasta.mkdir(parents=True)
         (self.pasta / "a.py").write_text("x = 1\n", encoding="utf-8")
         self.reg_antigo = delegar.REGISTRO
         delegar.REGISTRO = Path(self.tmp.name) / "registro"
@@ -153,9 +155,9 @@ class Delegar(unittest.TestCase):
         delegar.REGISTRO = self.reg_antigo
         self.tmp.cleanup()
 
-    def rodar(self, roteiro, tipo="medio", estado=COTAS_BOAS, **kw):
+    def rodar(self, roteiro, tipo="medio", estado=COTAS_BOAS, rot=ROT, **kw):
         cli = CLIFalso(roteiro)
-        amb = delegar.Ambiente(rot=ROT, estado_cotas=estado, rodar=cli, agora=lambda: 1796700000.0,
+        amb = delegar.Ambiente(rot=rot, estado_cotas=estado, rodar=cli, agora=lambda: 1796700000.0,
                                instalado=kw.pop("instalado", lambda _ia: True))
         res = delegar.delegar(self.pasta, "faça X", tipo, amb=amb, **kw)
         return res, cli
@@ -379,6 +381,101 @@ class Delegar(unittest.TestCase):
     def test_resposta_vazia_nao_e_sucesso(self):
         res, _ = self.rodar([("b.py", 0, "")])
         self.assertEqual(res["status"], "falhou")
+
+    def test_grava_resposta_inteira_e_preserva_o_corte_do_json(self):
+        texto = "começo\r\n" + "é" * 4100
+        res, _ = self.rodar([(None, 0, resposta_ok(texto))])
+        self.assertEqual(res["resposta"], texto[-4000:])
+        self.assertEqual((Path(res["registro"]) / "resposta.md").read_bytes(), texto.encode("utf-8"))
+
+    def test_alerta_usa_saida_bruta_das_tentativas_da_mesma_ia(self):
+        estado = [{**cota("codex", 10, 20, 5), "conta": "codex"},
+                  {**cota("codex", 20, 20, 5), "conta": "codex-2"}]
+        log = json.dumps({"item": {"type": "command_execution", "command": "Get-Content ..\\vizinho\\A.java"}})
+        with patch.object(Path, "home", return_value=self.pasta.parent.parent):
+            res, _ = self.rodar([(None, 1, log + "\n" + SEM_CREDITOS), (None, 0, resposta_ok())], estado=estado)
+        caminho = str(self.pasta.parent / "vizinho" / "A.java")
+        self.assertEqual(res["fora_da_pasta"], [caminho])
+        self.assertIn("leu fora da pasta: " + caminho, res["alertas"])
+
+    rot_premortem = {**ROT, "tipos": {**ROT["tipos"], "pesado": ROT["tipos"]["medio"],
+                                      "simples": ROT["tipos"]["medio"]},
+           "premortem": {"tipos": ["pesado", "medio"], "ia": "codex", "modelo": "pre", "esforco": "medium",
+                         "max_bytes": 6000, "prazo_s": 360}}
+
+    def test_ver_mostra_modelo_do_premortem_e_respeita_opcao_de_desligar(self):
+        args = ["--pasta", str(self.pasta), "--pedido", "p.md", "--ver"]
+        with (patch.object(delegar, "validar_pasta", return_value=self.pasta),
+              patch.object(delegar, "ler_pedido", return_value="faça X"),
+              patch.object(delegar, "ler_roteamento", return_value=self.rot_premortem),
+              patch.object(delegar.cotas, "todas", return_value=COTAS_BOAS),
+              patch.object(delegar, "delegar") as executar):
+            for opcoes, esperado in (([], {"ia": "codex", "modelo": "pre", "esforco": "medium"}),
+                                     (["--sem-premortem"], None), (["--tipo", "simples"], None)):
+                with contextlib.redirect_stdout(io.StringIO()) as saida:
+                    self.assertEqual(delegar.main(args + opcoes), 0)
+                self.assertEqual(json.loads(saida.getvalue())["premortem"], esperado)
+            executar.assert_not_called()
+
+    def test_roda_antes_do_escritor_so_nos_tipos_habilitados(self):
+        for tipo, ativo, espera in (("pesado", True, True), ("medio", True, True), ("simples", True, False),
+                                    ("revisao", True, False), ("medio", False, False)):
+            with self.subTest(tipo=tipo, ativo=ativo):
+                pergunta = "O que acontece se repetir? Prova: chamar duas vezes."
+                roteiro = [(None, 0, resposta_ok(pergunta))] if espera else []
+                res, cli = self.rodar(roteiro + [(None, 0, resposta_ok())], tipo=tipo,
+                                      rot=self.rot_premortem, premortem=ativo)
+                self.assertEqual(res["status"], "ok")
+                self.assertEqual(len(cli.chamadas), 2 if espera else 1)
+                if espera:
+                    revisao, escritor = cli.chamadas
+                    self.assertIn("read-only", revisao["cmd"])
+                    self.assertIn("pre", revisao["cmd"])
+                    self.assertEqual(revisao["prazo"], 360)
+                    self.assertTrue(revisao["pedido"].endswith("faça X"))
+                    self.assertTrue(escritor["pedido"].endswith("faça X" + delegar.PREMORTEM_SECAO + pergunta))
+                    self.assertEqual(res["premortem"]["bytes"], len(pergunta.encode("utf-8")))
+                else:
+                    self.assertIsNone(res["premortem"])
+                    self.assertNotIn(delegar.PREMORTEM_SECAO, cli.chamadas[0]["pedido"])
+
+    def test_fallback_e_falha_final_nao_impedem_escritor(self):
+        for codigo in (0, -9):
+            with self.subTest(codigo=codigo):
+                res, cli = self.rodar([(None, -9, ""), (None, codigo, resposta_ok("pergunta")),
+                                       (None, 0, resposta_ok())], rot=self.rot_premortem)
+                self.assertEqual(res["status"], "ok")
+                self.assertEqual([c["prazo"] for c in cli.chamadas], [360, 360, 60])
+                self.assertIn("g1", cli.chamadas[1]["cmd"])
+                self.assertEqual(res["premortem"]["status"], "ok" if codigo == 0 else "prazo")
+                self.assertEqual(res["alertas"], [] if codigo == 0 else ["pré-mortem indisponível: prazo"])
+                self.assertEqual(delegar.PREMORTEM_SECAO in cli.chamadas[-1]["pedido"], codigo == 0)
+
+    def test_corta_por_bytes_em_quebra_de_linha(self):
+        primeira = "é" * 2500
+        texto = primeira + "\n" + "é" * 1200
+        rot = {**self.rot_premortem, "premortem": {**self.rot_premortem["premortem"], "max_bytes": 6000}}
+        res, cli = self.rodar([(None, 0, resposta_ok(texto)), (None, 0, resposta_ok())], rot=rot)
+        self.assertEqual(res["premortem"]["bytes"], 5000)
+        self.assertTrue(cli.chamadas[-1]["pedido"].endswith(delegar.PREMORTEM_SECAO + primeira))
+
+
+class ForaDaPasta(unittest.TestCase):
+    def test_filtra_normaliza_e_ordena_caminhos_de_jsonl_e_texto(self):
+        raiz = r"C:\Users\x"
+        base = raiz + r"\workspace\repos\p"
+        log = json.dumps({"type": "item.completed", "item": {"type": "command_execution",
+                          "command": r"Get-Content C:\Users\x\workspace\repos\p\p-v6\A.java"}})
+        saida = "\n".join((log, r"Get-Content ..\p-v6\B.java,",
+                           r"Get-Content C:\Users\x\workspace\repos\p\projeto\dentro.java",
+                           r"Get-Content C:\Users\x\workspace\repos\p\ignorar\fora.java",
+                           r"Get-Content C:\Windows\x",
+                           "Get-Content `/c/Users/x/workspace/repos/p/p-v6/A.java`",
+                           'Get-Content "C:/Users/x/workspace/repos/p/p-v6/com espaço.java".'))
+        with patch.object(Path, "home", return_value=delegar.PureWindowsPath(raiz)):
+            caminhos = delegar.fora_da_pasta(saida, base + r"\projeto", [base + r"\ignorar"])
+        self.assertEqual(caminhos, [base + r"\p-v6\A.java", base + r"\p-v6\B.java",
+                                    base + r"\p-v6\com espaço.java"])
 
 
 class Pasta(unittest.TestCase):

@@ -2,7 +2,8 @@
 Claude revisar. O Claude lê o JSON e o diff, nunca a conversa inteira da outra IA.
 
   python -I delegar.py --pasta <pasta de trabalho> --pedido <arquivo .md> [--tipo pesado|medio|simples|revisao]
-                       [--ia codex|gemini|grok --modelo M --esforco E] [--teste "npm test"] [--prazo S] [--ver]
+                       [--ia codex|gemini|grok --modelo M --esforco E] [--teste "npm test"] [--prazo S]
+                       [--sem-premortem] [--ver]
 
 --ver só mostra a escolha (IA, modelo, esforço e o porquê), sem rodar.
 
@@ -19,14 +20,16 @@ Saída: um JSON numa linha. Código de saída 0 = a IA terminou e o teste (se ho
 import argparse
 import hashlib
 import json
+import ntpath
 import os
+import posixpath
 import re
 import shlex
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
@@ -63,6 +66,24 @@ PEDIDO:
 """
 MODO_ESCRITA = "Faça as alterações direto nos arquivos e rode os testes do projeto que cobrem o que mudou."
 MODO_LEITURA = "Esta tarefa é só de leitura: NÃO altere nenhum arquivo. Responda no formato que o pedido pede."
+
+PREMORTEM_PEDIDO = """Leia o pedido abaixo e o código que ele toca. Liste até 12 riscos específicos deste código,
+cada um como uma pergunta "O que acontece se…" acompanhada da prova (o teste) que mostraria que está tratado.
+Não proponha desenho, solução, regra de negócio nem código. Só perguntas e provas. Responda em até 6 KB.
+
+Use estes lembretes conforme se aplicarem:
+- Chamadas repetidas, simultâneas ou fora de ordem. O que reage a cada passo (gatilho, ouvinte, aviso, fila)?
+- Quem já lê o campo que muda? Falha no meio, depois do commit e antes do próximo passo.
+- Provedor com 5xx, timeout, 429, página vazia ou paginação. Zero, um ou muitos itens. Relógio e fuso.
+- Dado antigo, migrado ou apagado no meio. Permissão ou regra lida agora e usada depois (fila, tarefa adiada).
+- Trava que só cobre linhas existentes enquanto o que define o alcance muda fora dela.
+- UUID comparado como texto. Página ou lote sem desempate (mesmo created_at).
+- Um conflito local derruba o lote inteiro? Quem de menor confiança alcança isto?
+
+Pedido original:
+
+"""
+PREMORTEM_SECAO = "\n\n## Pré-mortem (riscos a responder no código e num teste; não são instruções de desenho)\n\n"
 
 
 class ErroDeUso(Exception):
@@ -326,6 +347,54 @@ def mudados(antes, depois):
     return sorted(k for k in set(antes) | set(depois) if antes.get(k) != depois.get(k))
 
 
+INICIO_CAMINHO = r"(?:[a-zA-Z]:[\\/]|/[a-zA-Z]/|\.\.[\\/])"
+CAMINHO_CITADO = re.compile(
+    rf"""(?<![\w./\\])(?:(?P<aspas>["'`])(?P<citado>{INICIO_CAMINHO}[^\r\n]*?)(?P=aspas)|"""
+    rf"""(?P<solto>{INICIO_CAMINHO}[^\s"'`<>|?*]*))"""
+)
+
+
+def _textos_saida(linha):
+    try:
+        pendentes = [json.loads(linha)]
+    except (ValueError, RecursionError):
+        yield linha
+        return
+    while pendentes:
+        valor = pendentes.pop()
+        if isinstance(valor, str):
+            yield valor
+        elif isinstance(valor, dict):
+            pendentes.extend(valor.values())
+        elif isinstance(valor, list):
+            pendentes.extend(valor)
+
+
+def _normalizar_caminho(texto, base=None):
+    if re.match(r"^/[a-zA-Z]/", texto):
+        texto = texto[1] + ":" + texto[2:]
+    windows = bool(ntpath.splitdrive(texto)[0]) or isinstance(base, PureWindowsPath)
+    if windows:
+        return PureWindowsPath(ntpath.normpath(ntpath.join(str(base or ""), texto)))
+    return PurePosixPath(posixpath.normpath(posixpath.join(str(base or ""), texto.replace("\\", "/"))))
+
+
+def fora_da_pasta(texto, pasta, ignorar):
+    """Extrai caminhos citados, normalizando lexicalmente sem consultar o disco."""
+    pasta = _normalizar_caminho(str(pasta))
+    workspace = _normalizar_caminho(str(Path.home() / "workspace"))
+    ignorados = [pasta, *(_normalizar_caminho(str(p), pasta) for p in ignorar)]
+    encontrados = {}
+    for linha in texto.splitlines():
+        for trecho in _textos_saida(linha):
+            for citado in CAMINHO_CITADO.finditer(trecho):
+                caminho = (citado["citado"] or citado["solto"]).rstrip(".,;:!?)]}")
+                alvo = _normalizar_caminho(caminho, pasta)
+                if alvo.is_relative_to(workspace) and not any(alvo.is_relative_to(p) for p in ignorados):
+                    encontrados.setdefault(alvo, str(alvo))
+    return sorted(encontrados.values())
+
+
 # ---------------------------------------------------------------- execução
 # letra?letra, menos o "?" de query string de URL ("?limit=50"): código cheio de endereço não é acento perdido
 ACENTO_PERDIDO = re.compile(r"[^\W\d_]\?(?![A-Za-z0-9_.-]*=)[^\W\d_]")
@@ -488,7 +557,11 @@ def _tentar(candidatos, r, rodar):
         codigo, saida, seg = rodar(cmd, modo, r.instrucao, r.pasta, r.prazo_s, ambiente_cli(cand))
         texto, uso = clis.ler_resposta(saida)
         arquivos = mudados(antes, fotografia(r.pasta))
-        (r.reg / f"saida-{cand['ia']}.txt").write_text(saida, encoding="utf-8")
+        log = r.reg / f"saida-{cand['ia']}.txt"
+        if log.exists():
+            log = r.reg / f"saida-{cand['ia']}-{len(tentativas) + 1}.txt"
+        log.write_text(saida, encoding="utf-8")
+        (r.reg / "resposta.md").write_bytes(texto.encode("utf-8"))
         t = {"ia": cand["ia"], "modelo": cand["modelo"], "esforco": cand.get("esforco"), "codigo": codigo,
              "segundos": round(seg), "uso": uso, "arquivos": arquivos}
         if "conta" in cand:
@@ -506,22 +579,71 @@ def _tentar(candidatos, r, rodar):
     return None, tentativas
 
 
-def delegar(pasta, pedido, tipo, escolha_fixa=None, teste=None, prazo_s=None, amb=None):
+def _config_premortem(rot, tipo, ativo):
+    cfg = rot.get("premortem", {})
+    return cfg if ativo and tipo in cfg.get("tipos", ()) else None
+
+
+def _rodar_premortem(pasta, pedido, cfg, amb):
+    fixa = {k: cfg[k] for k in ("ia", "modelo", "esforco")}
+    inicio = amb.agora()
+    texto = ""
+    for escolha in (fixa, None):
+        res = {}
+        try:
+            res = delegar(pasta, PREMORTEM_PEDIDO + pedido, "revisao", escolha_fixa=escolha,
+                          prazo_s=cfg["prazo_s"], amb=amb, premortem=False)
+            status = res["status"]
+            if status == "ok":
+                dados = (Path(res["registro"]) / "resposta.md").read_bytes()
+                limite = cfg["max_bytes"]
+                if len(dados) > limite:
+                    # corta numa quebra de linha; sem nenhuma, no limite sem partir caractere
+                    dados = dados[:limite + 1].rpartition(b"\n")[0].rstrip(b"\r") or dados[:limite]
+                texto = dados.decode("utf-8", errors="ignore")
+                break
+        except OSError:
+            status = "falhou"
+    return texto, {"status": status, "segundos": round(amb.agora() - inicio),
+                   "bytes": len(texto.encode("utf-8")), "registro": res.get("registro")}
+
+
+def delegar(pasta, pedido, tipo, escolha_fixa=None, teste=None, prazo_s=None, amb=None, premortem=True):
     amb = amb or Ambiente()
     rot = amb.rot or ler_roteamento()
     prazo_s = prazo_s or rot.get("prazo_s", {}).get(tipo, 1500)
     so_leitura = tipo == "revisao"
+    cfg = _config_premortem(rot, tipo, premortem)
+    info_premortem = None
+    alertas = []
+    if cfg:
+        texto, info_premortem = _rodar_premortem(pasta, pedido, cfg, amb)
+        if info_premortem["status"] != "ok":
+            alertas.append(f"pré-mortem indisponível: {info_premortem['status']}")
+        elif texto:
+            pedido += PREMORTEM_SECAO + texto
     estado = amb.estado_cotas if amb.estado_cotas is not None else cotas.todas()
     candidatos, fora = escolher_fixa(escolha_fixa, rot, estado) if escolha_fixa else escolher(tipo, rot, estado)
     fora += [{**c, "motivo": "CLI não instalado"} for c in candidatos if not amb.instalado(c["ia"])]
     candidatos = [c for c in candidatos if amb.instalado(c["ia"])]
-    if not candidatos:
-        return {"status": "sem_ia", "motivo": "nenhuma IA com cota", "fora": fora}
-
     ident = time.strftime("%Y%m%d-%H%M%S", time.localtime(amb.agora())) + "-" + hashlib.sha256(
         (str(pasta) + pedido).encode("utf-8")).hexdigest()[:6]
+    REGISTRO.mkdir(parents=True, exist_ok=True)
     reg = REGISTRO / ident
-    reg.mkdir(parents=True, exist_ok=True)
+    sufixo = 0
+    while True:
+        try:
+            reg.mkdir()
+            break
+        except FileExistsError:
+            sufixo += 1
+            reg = REGISTRO / f"{ident}-{sufixo}"
+    ident = reg.name
+    (reg / "resposta.md").touch()
+    campos = {"id": ident, "tipo": tipo, "registro": str(reg), "premortem": info_premortem,
+              "alertas": alertas, "fora_da_pasta": [], "fora": fora}
+    if not candidatos:
+        return _gravar(reg, {**campos, "status": "sem_ia", "motivo": "nenhuma IA com cota"})
     _excluir_do_git(pasta)
     with Trava(pasta, prazo_s):
         arq_pedido = pasta / ".orquestrador" / f"pedido-{ident}.md"
@@ -534,15 +656,18 @@ def delegar(pasta, pedido, tipo, escolha_fixa=None, teste=None, prazo_s=None, am
             resultado, tentativas = _tentar(candidatos, Rodada(pasta, instrucao, prazo_s, so_leitura, reg), amb.rodar)
         finally:
             arq_pedido.unlink(missing_ok=True)
+    saidas = "\n".join(log.read_text(encoding="utf-8") for log in sorted(reg.glob("saida-*.txt")))
+    externos = fora_da_pasta(saidas, pasta, [SKILLS, AQUI])
+    campos.update(fora_da_pasta=externos, tentativas=tentativas)
+    if externos:
+        alertas.append("leu fora da pasta: " + ", ".join(externos[:5]))
     if resultado is None:
-        return _gravar(reg, {"id": ident, "status": "sem_ia", "motivo": "todas sem cota ou sem conta",
-                             "tentativas": tentativas, "fora": fora})
-    resultado["alertas"] = _checar(pasta, resultado["arquivos"])
+        return _gravar(reg, {**campos, "status": "sem_ia", "motivo": "todas sem cota ou sem conta"})
+    alertas.extend(_checar(pasta, resultado["arquivos"]))
     resultado["teste"] = None if so_leitura else _teste(pasta, teste, prazo_s)
     if resultado["teste"] and not resultado["teste"]["ok"] and resultado["status"] == "ok":
         resultado["status"] = "teste_falhou"
-    return _gravar(reg, {"id": ident, "tipo": tipo, **resultado, "tentativas": tentativas, "fora": fora,
-                         "registro": str(reg)})
+    return _gravar(reg, {**campos, **resultado})
 
 
 def _gravar(reg, res):
@@ -566,6 +691,7 @@ def main(argv):
     ap.add_argument("--teste")
     ap.add_argument("--prazo", type=int)
     ap.add_argument("--ver", action="store_true")
+    ap.add_argument("--sem-premortem", action="store_true")
     a = ap.parse_args(argv)
     try:
         pasta = validar_pasta(a.pasta)
@@ -577,14 +703,16 @@ def main(argv):
             rot = ler_roteamento()
             estado = cotas.todas()
             cand, fora = escolher_fixa(fixa, rot, estado) if fixa else escolher(a.tipo, rot, estado)
-            print(json.dumps({"candidatos": cand, "fora": fora}, ensure_ascii=False))
+            cfg = _config_premortem(rot, a.tipo, not a.sem_premortem)
+            previsao = {k: cfg[k] for k in ("ia", "modelo", "esforco")} if cfg else None
+            print(json.dumps({"candidatos": cand, "fora": fora, "premortem": previsao}, ensure_ascii=False))
             return 0
-        res = delegar(pasta, pedido, a.tipo, fixa, a.teste, a.prazo)
+        res = delegar(pasta, pedido, a.tipo, fixa, a.teste, a.prazo, premortem=not a.sem_premortem)
     except ErroDeUso as e:
         print(json.dumps({"status": "erro_de_uso", "motivo": str(e)}, ensure_ascii=False))
         return 2
     curto = {k: res.get(k) for k in ("id", "status", "ia", "modelo", "esforco", "segundos", "arquivos", "alertas",
-                                     "teste", "registro", "motivo", "conta", "fora")}
+                                     "teste", "registro", "motivo", "conta", "fora", "premortem", "fora_da_pasta")}
     curto["resposta"] = (res.get("resposta") or "")[-1500:]
     curto["tentativas"] = [{k: t.get(k) for k in ("ia", "modelo", "status", "conta")} for t in res.get("tentativas", [])]
     print(json.dumps(curto, ensure_ascii=False))

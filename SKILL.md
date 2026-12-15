@@ -39,6 +39,7 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
    `--teste` runs without a shell: no `&&`, `|`, `;` or redirection, except a leading `cd <subfolder> && <command>`
    (kept inside the folder), e.g. `--teste "cd frontend && npm.cmd test"`.
    `--ver` shows the choice without running; `--ia/--modelo/--esforco` force a choice (only with a reason).
+   Heavy and medium tasks get an automatic read-only pre-mortem with risks phrased only as questions and tests that would prove them covered. Disable it with `--sem-premortem`.
    Types: **pesado** (heavy) = new business logic, concurrency, integrations, hard bugs; **medio** (medium) = a regular
    feature, a fix with a known cause; **simples** (simple) = mechanical work with the code almost given, routine tests,
    searches, conversions; **revisao** (review) = read-only second opinion, changes no file.
@@ -48,6 +49,7 @@ Grok) are paid for anyway: the orchestrator spends them first, without letting a
    A task that came back with defects twice from a cheap AI goes to Codex Sol low before Claude does it.
 4. Read the JSON: `status` (`ok`, `teste_falhou`, `falhou`, `prazo`, `sem_ia`, `mexeu_em_leitura`), `arquivos`,
    `alertas` from the checkers, `teste`, `resposta` (the AI's summary). Details in `registro/<id>/`.
+   Treat `leu fora da pasta` as a possible sign of copying and check the diff against the other folder before accepting it.
 5. **Review:** `git diff` in the folder (only the listed files). Check it against the request and against what usually
    goes wrong (race conditions, clocks, provider errors, migrations, caches, screen states, tests that do not prove the
    rule). Recurring weak spots of delegated work: incomplete pagination or retry, repeated POSTs, missing error states on
