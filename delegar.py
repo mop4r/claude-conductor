@@ -660,7 +660,7 @@ def delegar(pasta, pedido, tipo, escolha_fixa=None, teste=None, prazo_s=None, am
         finally:
             arq_pedido.unlink(missing_ok=True)
     saidas = "\n".join(log.read_text(encoding="utf-8") for log in sorted(reg.glob("saida-*.txt")))
-    externos = fora_da_pasta(saidas, pasta, [SKILLS, AQUI])
+    externos = fora_da_pasta(saidas, pasta, [SKILLS, AQUI, WS / "scripts" / "skills"])
     campos.update(fora_da_pasta=externos, tentativas=tentativas)
     if externos:
         alertas.append("leu fora da pasta: " + ", ".join(externos[:5]))
