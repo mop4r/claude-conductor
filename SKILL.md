@@ -123,14 +123,14 @@ py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fa
   executed proof already exists.
 - **The caller decides.** The answer is evidence to check, not an order; tell the user in one line that a review
   happened and by whom.
-- **Rounds until a clean review, without being asked.** For risky work (the same conditions as climbing), review runs
-  in rounds: every `bloqueia`, `alta` or `media` finding is fixed with the test that fails on it (and its mutant
-  killed), and the next round goes to a **fresh, blind** reviewer (no earlier reviews, no conclusions of the author;
-  the spec and the plan are claims to check). Stop when a round finds nothing above `baixa` (write the low ones down),
-  or when no AI has quota (then report what stayed open). **After 5 rounds, ask the user** whether to keep going until
-  a clean round or stop there, saying what is still open; if they say keep going, there is no cap. The Stop hook
-  `rodadas_lembrete.py` (skill `qualidade-ao-codar`) enforces both. Each round may take up to two uncertain findings
-  to the debate. A false claim in the spec or plan is a finding like any other.
+- **Rounds for risky work, without being asked (since 15 Dec 2026): panel, one fix, directed check, cap of 2.**
+  Six serial rounds of a single blind reviewer did not converge on a real change; a parallel panel found 12 to 15 of
+  the 22 defects that only showed up in rounds 2 to 6. Round 1 is `painel.py` (see "Review panel" below); the caller
+  merges duplicates, keeps `alta`/`bloqueia` only with a failing test (no possible proof: `debater.py`), and sends all
+  fixes in one delegation; round 2 is `painel.py --rodada 2`. A 3rd round only if round 2 found a new high design
+  defect; after that, ask the user whether to continue, saying what is still open. Low findings are written down.
+  The Stop hook `rodadas_lembrete.py` (skill `qualidade-ao-codar`) enforces it. A false claim in the spec or plan is a
+  finding like any other.
 - **Haiku and Sonnet on risky topics always climb once**, even when they say they are sure: measured on 10 Dec 2026,
   Haiku got a production concurrency question wrong twice (once writing "premise confirmed") and did not climb on its
   own. A `Stop` hook in the `qualidade-ao-codar` skill (`escada_lembrete.py`) hands the stop back with the ladder
