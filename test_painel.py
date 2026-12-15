@@ -117,7 +117,7 @@ class Painel(unittest.TestCase):
         self.assertEqual([(r["ia"], r["modelo"], r["esforco"]) for r in revisores], [
             ("codex", "gpt-6.3-astra", "medium"),
             ("codex", "gpt-6.2-sol", "medium"),
-            ("codex", "gpt-6.3-astra", "low"),
+            ("codex", "gpt-6.2-sol", "low"),
         ])
         self.assertEqual(len({chamada[3] for chamada in self.chamadas}), 3)
         todos = Path(resultado["todos"]).read_text(encoding="utf-8")
@@ -192,7 +192,7 @@ class Painel(unittest.TestCase):
     def test_nenhuma_resposta_sai_com_codigo_1_e_registra_os_status(self):
         codigo, stdout = self.rodar(status={("gpt-6.3-astra", "medium"): "sem_ia",
                                            ("gpt-6.2-sol", "medium"): "mexeu_em_leitura",
-                                           ("gpt-6.3-astra", "low"): "timeout"})
+                                           ("gpt-6.2-sol", "low"): "timeout"})
         self.assertEqual(codigo, 1)
         resultado = json.loads(stdout.strip().splitlines()[-1])
         self.assertEqual(resultado["status"], "sem_ia")
