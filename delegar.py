@@ -181,8 +181,8 @@ def escolher(tipo, rot, estado_cotas):
 
 
 def escolher_fixa(cand, rot, estado):
-    if cand["ia"] != "codex":
-        return [cand], []
+    # a IA forçada também respeita a janela e o teto (14/12/2026: antes só o Codex conferia, e o benchmark e as
+    # varreduras com Gemini, Grok ou Claude forçados passavam do teto do dono); sem leitura de cota, pode
     escolhido, _, motivo = avaliar_candidato(cand, estado, {"folga_minima": -15, **rot})
     return ([], [{**escolhido, "motivo": motivo}]) if motivo else ([escolhido], [])
 
@@ -511,11 +511,8 @@ def delegar(pasta, pedido, tipo, escolha_fixa=None, teste=None, prazo_s=None, am
     rot = amb.rot or ler_roteamento()
     prazo_s = prazo_s or rot.get("prazo_s", {}).get(tipo, 1500)
     so_leitura = tipo == "revisao"
-    if escolha_fixa and escolha_fixa["ia"] != "codex":
-        candidatos, fora = escolher_fixa(escolha_fixa, rot, [])
-    else:
-        estado = amb.estado_cotas if amb.estado_cotas is not None else cotas.todas()
-        candidatos, fora = escolher_fixa(escolha_fixa, rot, estado) if escolha_fixa else escolher(tipo, rot, estado)
+    estado = amb.estado_cotas if amb.estado_cotas is not None else cotas.todas()
+    candidatos, fora = escolher_fixa(escolha_fixa, rot, estado) if escolha_fixa else escolher(tipo, rot, estado)
     fora += [{**c, "motivo": "CLI não instalado"} for c in candidatos if not amb.instalado(c["ia"])]
     candidatos = [c for c in candidatos if amb.instalado(c["ia"])]
     if not candidatos:
@@ -578,7 +575,7 @@ def main(argv):
         fixa = {"ia": a.ia, "modelo": a.modelo, "esforco": a.esforco} if a.ia else None
         if a.ver:
             rot = ler_roteamento()
-            estado = [] if fixa and fixa["ia"] != "codex" else cotas.todas()
+            estado = cotas.todas()
             cand, fora = escolher_fixa(fixa, rot, estado) if fixa else escolher(a.tipo, rot, estado)
             print(json.dumps({"candidatos": cand, "fora": fora}, ensure_ascii=False))
             return 0

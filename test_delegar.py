@@ -90,6 +90,15 @@ class Escolher(unittest.TestCase):
             ordem, _ = delegar.escolher("medio", sem_limite, [cota("codex", u5, 10, 0)] + base)
             self.assertEqual("codex" in [c["ia"] for c in ordem], entra, f"janela de 5 h em {u5}% sem limite no roteamento")
 
+    def test_ia_forcada_tambem_respeita_o_teto(self):
+        # 14/12/2026: antes só o Codex forçado conferia a cota; Gemini, Grok e Claude forçados passavam do teto
+        for ia, nome in (("gemini", "gemini"), ("grok", "grok"), ("claude", "claude-code")):
+            fixa = {"ia": ia, "modelo": "m", "esforco": None}
+            cand, fora = delegar.escolher_fixa(fixa, ROT, [cota(nome, 10, delegar.TETO, 0)])
+            self.assertEqual((cand, fora[0]["motivo"].startswith("semana")), ([], True), ia)
+            cand, fora = delegar.escolher_fixa(fixa, ROT, [cota(nome, 10, 20, 0)])
+            self.assertEqual((len(cand), fora), (1, []), ia)
+
     def test_semana_cheia_tira_a_ia(self):
         ordem, _ = delegar.escolher("medio", ROT, [cota("codex", 1, 97, 0), cota("gemini", 1, 10, 0),
                                                    cota("grok", None, 10, 0)])
