@@ -136,6 +136,26 @@ py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fa
   own. A `Stop` hook in the `qualidade-ao-codar` skill (`escada_lembrete.py`) hands the stop back with the ladder
   command when that is missing.
 
+## Review panel (round 1) and directed check (round 2)
+
+Run the panel against a clean worktree with the change committed.
+
+```text
+py -3 -I painel.py --pasta <worktree> --base <ref> --pedido <context.md> [--front] [--saida <directory>] [--ver]
+py -3 -I painel.py --pasta <worktree> --base <ref> --pedido <context.md> --rodada 2 --achados <findings.md> --antes <ref-before-fixes>
+```
+
+- **Round 1.** AM (Astra medium), SM (Sol medium) and AL (Astra low) review in parallel. Add Hydrogen with
+  `--front`. Reviewers only report findings. The caller reads `todos.md` and merges duplicates. Count an `alta` or
+  `bloqueia` finding only with a test that fails on the defect. If no test can prove it, take the finding to `debater.py`.
+- Fix the findings together in a single delegation. For each finding, add the failing test and verify that it kills
+  a mutant that reintroduces the defect. Send findings marked `antigo` to a separate delivery.
+- **Round 2.** Pass the consolidated findings with `--achados` and the commit before the fixes with `--antes`.
+  Reviewers check that each fix covers every path, look for new defects caused by the fixes, and search the full
+  change for variants of the same classes.
+- Stop after two rounds. Run a third only if round 2 finds a new high-severity design defect, then ask the user
+  whether to continue.
+
 ## Several Codex accounts at once
 Each Codex account lives in its own folder, all logged in at the same time: `~/.codex` (the default) plus any
 `~/.codex-<name>` that has an `auth.json`. The Codex CLI picks the folder from `CODEX_HOME`, and the orchestrator sets
