@@ -91,9 +91,11 @@ needs it, through `escada.py` (it is not a Claude subagent: it runs `claude -p` 
 ```
 py -3 -I <this skill>/escada.py --pasta <code folder> --de <haiku|sonnet|opus|fable> --complexidade <media|alta|critica> [--confirmacao-final] --pergunta <question.md | ->
 ```
-- **Which rung:** `media` goes straight to Opus; `alta` goes to one external frontier reviewer (gpt-6.3-astra, the
+- **Which rung:** `media` goes to gpt-6.3-astra low (the `externo_leve` list; since 14 Dec 2026 it found all 4 high
+  defects of a real change in 98 s where Opus found none; with no external quota, Opus answers); `alta` goes to one external frontier reviewer (gpt-6.3-astra, the
   `externo` list: measured on 14 Dec 2026 it found on a real change what the debate found, in a quarter of the calls);
-  `critica` goes straight to the debate (`debater.py`) between the frontier models of Codex and Gemini (skipping rungs
+  `critica` goes straight to the debate (`debater.py`: gpt-6.3-astra and gpt-6.2-sol medium on different Codex accounts,
+  plus Gemini hydrogen high when it has headroom; Carbon left on 14 Dec 2026, too much quota) (skipping rungs
   is safer than climbing one by one); a caller already at or above that rung goes one up, and from Opus the next rung
   is the debate. It never goes down.
 - **Fable only breaks ties** (since 10/12/2026: on 10/12 the debate found as many real defects as Fable rounds, at no

@@ -3,8 +3,8 @@
 Uso típico, de dentro de uma revisão:
     python -I debater.py --pasta <pasta do código> --pergunta <pergunta.md> [--rodadas 2] [--ver]
 
-1. Cada participante (por padrão Codex `gpt-6.3-astra` e Gemini `gemini-4-carbon-medium`, em `roteamento.json`,
-   chave `debate`) recebe a pergunta, só para leitura, na pasta do código, e responde com evidência.
+1. Cada participante (por padrão Codex `gpt-6.3-astra` e `gpt-6.2-sol` medium, em contas diferentes, e Gemini
+   `gemini-4-hydrogen-high` quando há cota; em `roteamento.json`, chave `debate`) recebe a pergunta, só para leitura, na pasta do código, e responde com evidência.
 2. A partir da segunda rodada, cada um recebe as respostas de todos da rodada anterior e diz se concorda, com a
    evidência que decide. Termina quando todos dizem `CONSENSO: sim` ou no teto de rodadas.
 3. A cota é conferida antes de cada chamada, com limite próprio do debate (os modelos de ponta gastam muito: uma
@@ -42,8 +42,9 @@ DEBATE_PADRAO = {
     "participantes": [
         [{"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
          {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}],
-        [{"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": None, "limite_5h": 55, "folga_minima": -10},
-         {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": None}],
+        # 14/12/2026: o Carbon saiu (não respondeu em 15 min na revisão de uma mudança real e gasta muita cota)
+        [{"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}],
+        [{"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": None}],
     ],
 }
 
@@ -98,7 +99,7 @@ def config(rot):
     return {**DEBATE_PADRAO, **(rot or {}).get("debate", {}), "contas_trocaveis": sorted(delegar.contas_trocaveis(rot))}
 
 
-def escolher_vaga(n, candidatos, estado_cotas, cfg, instalado):
+def escolher_vaga(n, candidatos, estado_cotas, cfg, instalado, evitar=None):
     """O modelo de cada vaga agora. O primeiro da lista é o de ponta; os seguintes são o rebaixamento.
     Cada candidato pode trazer o próprio `limite_5h` e `folga_minima` (o de ponta, mais apertados: ele come mais da
     mesma janela). Janela de 5 h ou semana cheia tiram o candidato; folga da semana baixa só deixa o último da lista,
@@ -109,7 +110,7 @@ def escolher_vaga(n, candidatos, estado_cotas, cfg, instalado):
         if not instalado(cand["ia"]):
             p.fora.append({**cand, "motivo": "CLI não instalado"})
             continue
-        cand, _, motivo = delegar.avaliar_candidato(cand, estado_cotas, cfg)
+        cand, _, motivo = delegar.avaliar_candidato(cand, estado_cotas, cfg, evitar=evitar)
         if motivo is None:
             p.escolhido = cand
             if i > 0:
@@ -127,8 +128,15 @@ def escolher_vaga(n, candidatos, estado_cotas, cfg, instalado):
 def escolher_vagas(estado, cfg, instalado):
     """Escolhe os participantes da rodada e preenche vagas livres com o outro modelo Codex."""
     listas = cfg["participantes"]
-    vagas = [escolher_vaga(n, c, estado, cfg, instalado) for n, c in enumerate(listas)]
+    vagas, conta_usada = [], None
+    for n, c in enumerate(listas):
+        # duas vagas do Codex: a segunda prefere outra conta (cada conta é uma janela de 5 h)
+        v = escolher_vaga(n, c, estado, cfg, instalado, evitar=conta_usada)
+        if v.escolhido and v.escolhido["ia"] == "codex" and conta_usada is None:
+            conta_usada = v.escolhido.get("conta")
+        vagas.append(v)
     titular = next((v for v in vagas if v.escolhido and v.escolhido["ia"] == "codex"), None)
+    ja = {v.escolhido["modelo"] for v in vagas if v.escolhido}
     contas = [c for c in estado if c["ia"] == "codex" and c.get("conta")]
     if titular is None or not contas:
         return vagas
@@ -136,11 +144,12 @@ def escolher_vagas(estado, cfg, instalado):
         if vaga.escolhido or not listas[vaga.vaga]:
             continue
         for modelo in listas[titular.vaga]:
-            if modelo["ia"] != "codex" or modelo["modelo"] == titular.escolhido["modelo"]:
+            if modelo["ia"] != "codex" or modelo["modelo"] in ja:
                 continue
             cand, _, motivo = delegar.avaliar_candidato(modelo, contas, cfg, evitar=titular.escolhido.get("conta"))
             if motivo is None:
                 vaga.escolhido = {**cand, "substituta": listas[vaga.vaga][0]["ia"]}
+                ja.add(cand["modelo"])
                 break
     return vagas
 

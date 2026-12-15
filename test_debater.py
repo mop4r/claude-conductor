@@ -167,6 +167,20 @@ class Debate(unittest.TestCase):
         self.assertEqual([(v.escolhido["modelo"], v.escolhido["conta"]) for v in vagas],
                          [("astra", "codex"), ("sol", "codex")])
 
+    def test_duas_vagas_do_codex_vao_em_contas_diferentes_e_sem_modelo_repetido(self):
+        rot = {"debate": {**ROT["debate"], "participantes": [
+            [{"ia": "codex", "modelo": "astra", "esforco": "medium"}, {"ia": "codex", "modelo": "sol", "esforco": "medium"}],
+            [{"ia": "codex", "modelo": "sol", "esforco": "medium"}],
+            [{"ia": "gemini", "modelo": "hydrogen", "esforco": None}]]}}
+        estado = [{**cota("codex", 10, 20, 5), "conta": "codex"},
+                  {**cota("codex", 20, 20, 5), "conta": "codex-2"}, cota("gemini", 95, 20, 5)]
+        vagas = debater.escolher_vagas(estado, debater.config(rot), lambda _: True)
+        escolhidos = [v.escolhido and (v.escolhido["modelo"], v.escolhido.get("conta")) for v in vagas]
+        self.assertEqual(escolhidos, [("astra", "codex"), ("sol", "codex-2"), None],
+                         "a terceira vaga sem Gemini não repete o Sol")
+        vagas = debater.escolher_vagas(estado[:2] + [cota("gemini", 10, 20, 5)], debater.config(rot), lambda _: True)
+        self.assertEqual([v.escolhido["modelo"] for v in vagas], ["astra", "sol", "hydrogen"])
+
     def test_substituta_nao_roda_sem_folga_para_o_outro_modelo(self):
         estado = [{**cota("codex", 65, 20, 5), "conta": "codex"}, cota("gemini", 90, 20, 5)]
         vagas = debater.escolher_vagas(estado, debater.config(ROT), lambda _: True)

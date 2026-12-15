@@ -38,13 +38,14 @@ class Escolher(unittest.TestCase):
         ordem, _ = delegar.escolher("medio", ROT, estado)
         self.assertEqual(ordem[0]["conta"], "codex-2")
 
-    def test_conta_trocavel_vai_ate_acabar_e_pula_so_a_cheia(self):
-        # decisão do dono (11/12/2026): várias contas, cada uma até 100%, mesmo com limite menor no candidato
+    def test_conta_trocavel_vai_ate_o_teto_e_pula_so_a_cheia(self):
+        # 11/12/2026: várias contas, cada uma até acabar, mesmo com limite menor no candidato; 14/12/2026: "acabar" é o
+        # teto de todos os planos (o dono: "no máximo entre 90% e poucos cada")
         cand = {**ROT["tipos"]["medio"][0][0], "limite_5h": 60}
         rot = {**ROT, "tipos": {"medio": [[cand]]}, "contas_trocaveis": ["codex"]}
-        estado = [{**cota("codex", 5, 100, 5), "conta": "codex"},
-                  {**cota("codex", 99, 10, 5), "conta": "codex-2"},
-                  {**cota("codex", 100, 20, 5), "conta": "codex-3"}]
+        estado = [{**cota("codex", 5, delegar.TETO, 5), "conta": "codex"},
+                  {**cota("codex", delegar.TETO - 1, 10, 5), "conta": "codex-2"},
+                  {**cota("codex", delegar.TETO, 20, 5), "conta": "codex-3"}]
         ordem, fora = delegar.escolher("medio", rot, estado)
         self.assertEqual([c["conta"] for c in ordem], ["codex-2"])
         ordem, fora = delegar.escolher("medio", rot, estado[2:])
@@ -77,6 +78,17 @@ class Escolher(unittest.TestCase):
                                                       cota("grok", None, 40, 10)])
         self.assertEqual([c["ia"] for c in ordem], ["gemini", "grok"])
         self.assertIn("5 h", fora[0]["motivo"])
+
+    def test_teto_de_todos_os_planos_fica_entre_90_e_poucos(self):
+        self.assertTrue(90 <= delegar.TETO < 95)
+        sem_limite = {k: v for k, v in ROT.items() if k != "limite_5h"}
+        base = [cota("gemini", 1, 10, 0), cota("grok", None, 10, 0)]
+        for u7, entra in ((delegar.TETO - 1, True), (delegar.TETO, False)):
+            ordem, _ = delegar.escolher("medio", ROT, [cota("codex", 1, u7, 0)] + base)
+            self.assertEqual("codex" in [c["ia"] for c in ordem], entra, f"semana em {u7}%")
+        for u5, entra in ((89, True), (90, False)):
+            ordem, _ = delegar.escolher("medio", sem_limite, [cota("codex", u5, 10, 0)] + base)
+            self.assertEqual("codex" in [c["ia"] for c in ordem], entra, f"janela de 5 h em {u5}% sem limite no roteamento")
 
     def test_semana_cheia_tira_a_ia(self):
         ordem, _ = delegar.escolher("medio", ROT, [cota("codex", 1, 97, 0), cota("gemini", 1, 10, 0),

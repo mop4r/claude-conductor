@@ -53,14 +53,21 @@ ESCADA_PADRAO = {
     "chamadas_max": 6,
     "prazo_s": {"opus": 1500, "fable": 2400, "externo": 1500},
     # quem faz o papel do Opus quando falta cota da Anthropic: o primeiro com cota, de ponta primeiro
+    # (14/12/2026: Carbon e Neon saíram, gastam muita cota; o Carbon não respondeu em 15 min numa mudança real)
     "externo": [
         {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
-        {"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": None, "limite_5h": 55, "folga_minima": -10},
-        {"ia": "gemini", "modelo": "gemini-4-neon-high", "esforco": None, "limite_5h": 50, "folga_minima": -5},
+        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},
+        {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": None},
+    ],
+    # o degrau médio quando a complexidade aponta "externo_leve": achou os 4 defeitos altos de uma mudança real em
+    # 98 s, onde o Opus não achou nenhum (BENCHMARK.md, 14/12/2026); sem ninguém com cota, o Opus responde
+    "externo_leve": [
+        {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "low"},
         {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},
         {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": None},
     ],
 }
+EXTERNOS = ("externo", "externo_leve")
 
 PEDIDO_CLAUDE = """Você é o degrau {modelo} da escada de revisão (cadeia {cadeia}, nível {nivel}). Quem pediu: {de}.
 Responda à pergunta abaixo com evidência conferida por você no código, em {pasta} (só leitura: Read, Grep, Glob).
@@ -147,10 +154,10 @@ def destino(de, complexidade, cfg, final=False):
     if final:
         return "debate" if de == "fable" else "fable"
     nome = cfg["complexidade"][complexidade]
-    if nome == "externo":
+    if nome in EXTERNOS:
         # 14/12/2026: um revisor de ponta de outra IA sozinho achou na mudança real o que o debate achava, com um quarto
         # das chamadas (BENCHMARK.md); o debate fica para a complexidade que ainda o pede e para o achado em disputa
-        return "externo"
+        return nome
     alvo = len(NIVEIS) if nome == "debate" else RANK[nome]
     if de in RANK:
         alvo = max(alvo, RANK[de] + 1)
@@ -177,8 +184,11 @@ def rotear(de, complexidade, cfg, estado, idade, final=False):
     da Anthropic, "debate" acima do Fable ou no lugar dele sem cota (a não ser que quem pediu esteja abaixo do Opus e o
     Opus ainda tenha cota: aí o Opus responde)."""
     alvo = destino(de, complexidade, cfg, final)
-    if alvo == "externo":
-        return "externo", None, f"complexidade {complexidade}, pedido de {de}: revisor externo único"
+    if alvo in EXTERNOS:
+        # o degrau vai como None no externo de sempre e como "externo_leve" no médio (a lista que a execução usa)
+        return ("externo", None if alvo == "externo" else alvo,
+                f"complexidade {complexidade}, pedido de {de}: revisor externo único" +
+                ("" if alvo == "externo" else " (externo_leve)"))
     if alvo == "debate":
         return "debate", None, f"complexidade {complexidade}, pedido de {de}: debate (o Fable só desempata)"
     motivo = claude_bloqueado(alvo, estado, idade, cfg)
@@ -189,12 +199,12 @@ def rotear(de, complexidade, cfg, estado, idade, final=False):
     return ("debate" if alvo == "fable" else "externo"), None, motivo
 
 
-def escolher_externo(estado, cfg, instalado):
+def escolher_externo(estado, cfg, instalado, lista="externo"):
     """O revisor de outra IA que faz o papel do Opus: o primeiro da lista com cota e CLI. Devolve (candidato, fora).
     Todos segurados só pelo ritmo da semana: o primeiro deles responde como último recurso (como o delegar e o
     debater); antes, a escada ficava sem revisor e o pedido de revisão se perdia."""
     fora = []
-    for cand in cfg["externo"]:
+    for cand in cfg.get(lista) or cfg["externo"]:
         if not instalado(cand["ia"]):
             fora.append({**cand, "motivo": "CLI não instalado"})
             continue
@@ -288,8 +298,8 @@ def degrau_claude(amb, cad, modelo, de, pasta, pergunta, cfg):
             "confianca": conf, "resposta": texto}
 
 
-def degrau_externo(amb, cad, pasta, pergunta, cfg, estado):
-    cand, fora = escolher_externo(estado, cfg, amb.instalado)
+def degrau_externo(amb, cad, pasta, pergunta, cfg, estado, lista="externo"):
+    cand, fora = escolher_externo(estado, cfg, amb.instalado, lista)
     if cand is None:
         return {"degrau": "externo", "status": "sem_ia", "fora": fora}
     n = len(cad.ler()["chamadas"]) + 1
@@ -359,7 +369,11 @@ def escada(pasta, pergunta, de, complexidade, amb=None, final=False):
     if tipo == "debate":
         r = degrau_debate(amb, cad, pasta, pergunta)
     elif tipo == "externo":
-        r = degrau_externo(amb, cad, pasta, pergunta, cfg, estado)
+        r = degrau_externo(amb, cad, pasta, pergunta, cfg, estado, alvo or "externo")
+        if (r["status"] == "sem_ia" and alvo == "externo_leve" and RANK.get(de, -1) < RANK["opus"]
+                and not claude_bloqueado("opus", estado, idade, cfg)):
+            por_que += "; nenhum revisor do externo_leve com cota: o Opus responde"
+            r = degrau_claude(amb, cad, "opus", de, pasta, pergunta, cfg)
     else:
         r = degrau_claude(amb, cad, alvo, de, pasta, pergunta, cfg)
     r["por_que"] = por_que
@@ -398,9 +412,10 @@ def previa(de, complexidade, cfg, estado, idade, instalado, final=False):
            "idade_cota_claude_min": None if idade is None else round(idade, 1)}
     if tipo == "debate":
         out["desempate"] = desempatador(de, cfg, estado, idade)[0]
-        out["participantes"] = [v.escolhido for v in debater.escolher_vagas(estado, cfg["debate"], instalado)]
+        out["participantes"] = [v.escolhido for v in debater.escolher_vagas(estado, cfg["debate"], instalado)
+                                if v.escolhido]
     if tipo == "externo":
-        cand, fora = escolher_externo(estado, cfg, instalado)
+        cand, fora = escolher_externo(estado, cfg, instalado, degrau or "externo")
         out["externo"] = cand and {k: cand[k] for k in ("ia", "modelo", "conta") if k in cand}
         out["externo_fora"] = [{"ia": f["ia"], "modelo": f.get("modelo"), "motivo": f["motivo"]} for f in fora]
     return out

@@ -1,67 +1,101 @@
 {
-  "_leia": "Per task type, groups in order of preference. Inside a group the candidates are equivalent in quality: the one with the most weekly headroom goes first (cotas.py). A whole group without quota (5-hour window above limite_5h or the week used up) passes to the next group. Values measured in bench/ on 7-8 Dec 2026 (see BENCHMARK.md). Neon, Carbon, Sol high and Grok xhigh are left out on purpose: only with --ia/--modelo.",
-  "limite_5h": 80,
+  "_leia": "Per task type, groups in order of preference. Inside a group the candidates are equivalent in quality: the one with the most weekly headroom goes first (cotas.py). A whole group without quota (5-hour window above limite_5h or the week used up) passes to the next group. Values measured in bench/ on 7-8 Dec 2026 (see BENCHMARK.md). Neon, Carbon, Sol high and Grok xhigh are left out on purpose: only with --ia/--modelo. Ceiling for every plan (14/12/2026, the owner): end the 5-hour and 7-day windows at no more than the low 90s: limite_5h 90 and delegar.TETO for the week and for switchable accounts.",
+  "limite_5h": 90,
   "folga_minima": -25,
   "contas_trocaveis": ["codex"],
   "_contas_trocaveis": "AIs where the owner has several accounts (decided 10 Dec 2026). The weekly pace does not hold them back; a full 5-hour window or week comes out with 'troque de conta' in the reason, and whoever reads it tells the owner to switch accounts.",
   "prazo_s": {"pesado": 2400, "medio": 1500, "simples": 900, "revisao": 900},
   "escada": {
-    "_leia": "escada.py: the review ladder. complexidade = which rung answers first (rungs can be skipped; debate = the other AIs' frontier models). fable_so_desempate = Fable is never a direct destination: it only breaks a debate without consensus or does the final confirmation (--confirmacao-final). claude = the Anthropic quota limits of each Claude rung (one subscription for all four; the more expensive rung needs more headroom). externo = who plays the Opus rung when the Anthropic quota is tight, frontier first, each within its own limits. A Claude quota reading older than cota_velha_min counts as unknown.",
-    "complexidade": {"media": "opus", "alta": "externo", "critica": "debate"},
+    "_leia": "escada.py: the review ladder. complexidade = which rung answers first (rungs can be skipped; debate = the other AIs' frontier models). fable_so_desempate = Fable is never a direct destination: it only breaks a debate without consensus or does the final confirmation (--confirmacao-final). claude = the Anthropic quota limits of each Claude rung (one subscription for all four; the more expensive rung needs more headroom). externo = who plays the Opus rung when the Anthropic quota is tight, frontier first, each within its own limits. A Claude quota reading older than cota_velha_min counts as unknown. externo_leve = the media rung since 14/12/2026 (gpt-6.3-astra low found all 4 high defects of a real change in 98 s, Opus none); with nobody there, Opus answers. Carbon and Neon left the lists on 14/12/2026: too much quota.",
+    "complexidade": {"media": "externo_leve", "alta": "externo", "critica": "debate"},
     "fable_so_desempate": true,
-    "claude": {"opus": {"limite_5h": 85, "folga_minima": -20}, "fable": {"limite_5h": 50, "folga_minima": -10}},
+    "claude": {
+      "opus": {"limite_5h": 85, "folga_minima": -20},
+      "fable": {"limite_5h": 50, "folga_minima": -10}
+    },
     "cota_velha_min": 30,
     "profundidade_max": 4,
     "chamadas_max": 6,
     "prazo_s": {"opus": 1500, "fable": 2400, "externo": 1500},
     "externo": [
       {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
-      {"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": null, "limite_5h": 55, "folga_minima": -10},
-      {"ia": "gemini", "modelo": "gemini-4-neon-high", "esforco": null, "limite_5h": 50, "folga_minima": -5},
+      {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},
+      {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}
+    ],
+    "externo_leve": [
+      {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "low"},
       {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"},
       {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}
     ]
   },
   "debate": {
-    "_leia": "debater.py: the reviewer (Fable) asks frontier models of the other AIs for a second opinion and they debate until consensus or the round cap. Each slot lists the frontier model first and the cheaper fallback of the same AI after it. The frontier model carries its own stricter quota limits (it eats more of the same subscription window: one Carbon task used ~28% of Gemini's 5 h); the fallback uses the general ones. A slot whose every model is held back only by a low weekly headroom still runs its cheapest model as a last resort.",
-    "limite_5h": 80,
+    "_leia": "debater.py: frontier models of the other AIs give second opinions and debate until consensus or the round cap. Since 14/12/2026: gpt-6.3-astra medium and gpt-6.2-sol medium (on different Codex accounts) plus Gemini hydrogen high when Gemini has headroom; Carbon left (no answer within 15 min on a real change, heavy quota). Each slot lists its first choice and the fallbacks of the same AI after it.",
+    "limite_5h": 90,
     "folga_minima": -25,
     "rodadas": 2,
     "rodadas_max": 3,
     "prazo_s": 1500,
     "participantes": [
-      [{"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
-       {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}],
-      [{"ia": "gemini", "modelo": "gemini-4-carbon-medium", "esforco": null, "limite_5h": 55, "folga_minima": -10},
-       {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}]
+      [
+        {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10},
+        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}
+      ],
+      [
+        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}
+      ],
+      [
+        {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}
+      ]
     ]
   },
   "tipos": {
-    "_leia": "14/12/2026 (BENCHMARK.md): Claude Haiku low empatou com o Codex Sol low nas tarefas difíceis (8,0 x 8,2) e nas fáceis (8,5 x 8,75), duas vezes mais rápido, no plano do Claude Code; fica no mesmo grupo do Sol, e quem tem mais folga vai primeiro. Limite de 60% na janela de 5 h do Claude para não faltar à sessão principal. Grok low serve no simples (8,25) e não no difícil (4,5 a 6,0).",
+    "_leia": "14/12/2026 (BENCHMARK.md): Claude Haiku low empatou com o Codex Sol low nas tarefas difíceis (8,0 x 8,2) e nas fáceis (8,5 x 8,75), duas vezes mais rápido, no plano do Claude Code; fica no mesmo grupo do Sol, e quem tem mais folga vai primeiro. Limite de 60% na janela de 5 h do Claude para não faltar à sessão principal. Grok low serve no simples (8,25) e não no difícil (4,5 a 6,0). 14/12/2026: Grok 4.7 low-fast no simples (mesma nota do low, 40% mais rápido).",
     "pesado": [
-      [{"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"},
-       {"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10}],
-      [{"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"},
-       {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}],
-      [{"ia": "grok", "modelo": "grok-4.7", "esforco": "high"}]
+      [
+        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"},
+        {"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10}
+      ],
+      [
+        {"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"},
+        {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}
+      ],
+      [
+        {"ia": "grok", "modelo": "grok-4.7", "esforco": "high"}
+      ]
     ],
     "medio": [
-      [{"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10},
-       {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"}],
-      [{"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"},
-       {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}],
-      [{"ia": "grok", "modelo": "grok-4.7", "esforco": "low"}]
+      [
+        {"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10},
+        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "low"}
+      ],
+      [
+        {"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"},
+        {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}
+      ],
+      [
+        {"ia": "grok", "modelo": "grok-4.7", "esforco": "low"}
+      ]
     ],
     "simples": [
-      [{"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10},
-       {"ia": "grok", "modelo": "grok-4.7", "esforco": "low"},
-       {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}],
-      [{"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"}]
+      [
+        {"ia": "claude", "modelo": "haiku", "esforco": "low", "limite_5h": 60, "folga_minima": -10},
+        {"ia": "grok", "modelo": "grok-4.7-low-fast", "esforco": null},
+        {"ia": "gemini", "modelo": "gemini-4-hydrogen-low", "esforco": null}
+      ],
+      [
+        {"ia": "codex", "modelo": "gpt-6.1-terra", "esforco": "low"}
+      ]
     ],
     "revisao": [
-      [{"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10}],
-      [{"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}],
-      [{"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}]
+      [
+        {"ia": "codex", "modelo": "gpt-6.3-astra", "esforco": "medium", "limite_5h": 60, "folga_minima": -10}
+      ],
+      [
+        {"ia": "codex", "modelo": "gpt-6.2-sol", "esforco": "medium"}
+      ],
+      [
+        {"ia": "gemini", "modelo": "gemini-4-hydrogen-high", "esforco": null}
+      ]
     ]
   }
 }

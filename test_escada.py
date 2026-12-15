@@ -15,6 +15,10 @@ ROT = {"escada": {"chamadas_max": 6, "profundidade_max": 4, "cota_velha_min": 30
                               {"ia": "gemini", "modelo": "carbon", "esforco": None, "limite_5h": 55, "folga_minima": -10},
                               {"ia": "codex", "modelo": "sol", "esforco": "medium"}]},
        "debate": {"participantes": [], "rodadas": 1, "rodadas_max": 1, "prazo_s": 60, "limite_5h": 80, "folga_minima": -25}}
+ROT_LEVE = {**ROT, "escada": {**ROT["escada"], "complexidade": {"media": "externo_leve", "alta": "externo",
+                                                                "critica": "debate"},
+                              "externo_leve": [{"ia": "codex", "modelo": "astra", "esforco": "low"},
+                                               {"ia": "gemini", "modelo": "hydrogen", "esforco": None}]}}
 
 
 def cota(ia, u5=None, u7=None, folga=None):
@@ -87,10 +91,11 @@ class Escada(unittest.TestCase):
         delegar.REGISTRO = self.reg_antigo
         self.tmp.cleanup()
 
-    def rodar(self, de, complexidade, claude=CLAUDE_BOM, outras=None, idade=1.0, env=None, falsos=None, final=False):
+    def rodar(self, de, complexidade, claude=CLAUDE_BOM, outras=None, idade=1.0, env=None, falsos=None, final=False,
+              rot=None):
         f = falsos or Falsos()
         estado = ([claude] if claude else []) + (outras if outras is not None else OUTRAS_BOAS)
-        amb = escada.Ambiente(rot=ROT, cotas=lambda: estado, idade_cota_min=lambda: idade, rodar_claude=f.rodar_claude,
+        amb = escada.Ambiente(rot=rot or ROT, cotas=lambda: estado, idade_cota_min=lambda: idade, rodar_claude=f.rodar_claude,
                               rodar_cli=f.rodar_cli, debate=f.debate, instalado=lambda _ia: True,
                               agora=lambda: 1796700000.0, env=env if env is not None else {})
         return escada.escada(self.pasta, "A trava é segura?", de, complexidade, amb, final=final), f
@@ -117,6 +122,30 @@ class Escada(unittest.TestCase):
         self.assertEqual(res2["degrau"], "debate")
         self.assertEqual(f2.claude, [])
         self.assertEqual(res2["status"], "consenso")
+
+    # ---------------------------------------------------------------- degrau médio externo (14/12/2026)
+    def test_media_vai_ao_externo_leve_sem_gastar_o_claude(self):
+        res, f = self.rodar("haiku", "media", rot=ROT_LEVE)
+        self.assertEqual((res["degrau"], res["modelo"]), ("externo", "astra"))
+        self.assertEqual(f.claude, [], "o degrau médio não gasta a cota da Anthropic")
+        self.assertIn("model_reasoning_effort=low", f.externo[0]["cmd"])
+        self.assertIn("read-only", f.externo[0]["cmd"])
+
+    def test_media_vale_tambem_para_quem_ja_e_opus(self):
+        res, f = self.rodar("opus", "media", rot=ROT_LEVE)
+        self.assertEqual((res["degrau"], res["modelo"], f.claude), ("externo", "astra", []))
+
+    def test_media_sem_nenhum_externo_com_cota_cai_no_opus(self):
+        res, f = self.rodar("haiku", "media", rot=ROT_LEVE,
+                            outras=[cota("codex", 99, 30, 5), cota("gemini", 99, 20, 5)])
+        self.assertEqual(res["degrau"], "opus")
+        self.assertEqual([c["modelo"] for c in f.claude], ["opus"])
+        self.assertIn("externo_leve", res["por_que"])
+
+    def test_media_sem_externo_e_sem_cota_do_opus_fica_sem_ia(self):
+        res, f = self.rodar("haiku", "media", rot=ROT_LEVE, claude=cota("claude-code", 95, 40, 10),
+                            outras=[cota("codex", 99, 30, 5), cota("gemini", 99, 20, 5)])
+        self.assertEqual((res["status"], f.claude), ("sem_ia", []))
 
     def test_nunca_desce(self):
         res, f = self.rodar("fable", "media")
@@ -242,7 +271,19 @@ class Escada(unittest.TestCase):
         cfg = escada.config(delegar.ler_roteamento())
         self.assertEqual(cfg["claude"]["fable"]["limite_5h"], 50)
         self.assertTrue(cfg["fable_so_desempate"])
-        self.assertEqual(cfg["complexidade"], {"media": "opus", "alta": "externo", "critica": "debate"})
+        self.assertEqual(cfg["complexidade"], {"media": "externo_leve", "alta": "externo", "critica": "debate"})
+
+    def test_roteamento_real_sem_carbon_nem_neon_e_medio_no_astra_low(self):
+        cfg = escada.config(delegar.ler_roteamento())
+        modelos = [c["modelo"] for c in cfg["externo"] + cfg["externo_leve"]]
+        modelos += [c["modelo"] for vaga in cfg["debate"]["participantes"] for c in vaga]
+        self.assertFalse([m for m in modelos if "carbon" in m or "neon" in m], modelos)
+        leve = cfg["externo_leve"][0]
+        self.assertEqual((leve["ia"], leve["modelo"], leve["esforco"]), ("codex", "gpt-6.3-astra", "low"))
+        self.assertEqual(escada.rotear("haiku", "media", cfg, [], 1)[:2], ("externo", "externo_leve"))
+        vagas = [[(c["modelo"], c["esforco"]) for c in v] for v in cfg["debate"]["participantes"]]
+        self.assertEqual([v[0] for v in vagas],
+                         [("gpt-6.3-astra", "medium"), ("gpt-6.2-sol", "medium"), ("gemini-4-hydrogen-high", None)])
 
     def test_alta_vai_ao_revisor_externo_unico_e_critica_ao_debate(self):
         cfg = escada.config(delegar.ler_roteamento())
@@ -276,9 +317,9 @@ class Escada(unittest.TestCase):
         cand, _ = escada.escolher_externo(estado, cfg, lambda ia: True)
         self.assertEqual((cand["ia"], cand["modelo"]), ("codex", "gpt-6.3-astra"))
         self.assertNotIn("rebaixado", cand)
-        estado[0]["usado_5h"] = 99
-        self.assertIsNone(delegar._motivo_fora(estado[0], 60, -10, set(cfg["contas_trocaveis"])), "vai até acabar")
-        estado[0]["usado_5h"] = 100
+        estado[0]["usado_5h"] = delegar.TETO - 1
+        self.assertIsNone(delegar._motivo_fora(estado[0], 60, -10, set(cfg["contas_trocaveis"])), "vai até o teto")
+        estado[0]["usado_5h"] = delegar.TETO
         motivo = delegar._motivo_fora(estado[0], 60, -10, set(cfg["contas_trocaveis"]))
         self.assertIn("troque de conta", motivo)
 

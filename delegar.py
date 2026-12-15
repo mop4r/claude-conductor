@@ -83,16 +83,22 @@ def contas_trocaveis(rot):
 AVISO_TROCA = "; troque de conta (avise o dono: ele tem outras)"
 
 
+# 14/12/2026, o dono: "chegar no final das 5h e dos 7d de todos os planos de todas as IAs sem estourar nenhum deles, no
+# máximo entre 90% e poucos cada". Teto da semana para todos e da janela para as contas trocáveis (antes, 97 e 100).
+TETO = 93
+LIMITE_5H_PADRAO = 90
+
+
 def _motivo_fora(cota, limite_5h, folga_min, trocaveis=None):
     """Por que a IA não deve receber a tarefa agora (texto), ou None. Sem leitura de cota: pode."""
     cota = cota or {}
     usado5, usado7, folga = cota.get("usado_5h"), cota.get("usado_7d"), cota.get("folga_semana")
     trocavel = cota.get("ia") in (trocaveis or ())
     aviso = AVISO_TROCA if trocavel else ""
-    # várias contas (decisão do dono, 11/12/2026): cada conta vai até acabar de verdade; a próxima conta assume
-    limite_7d = 100 if trocavel else 97
+    # várias contas (decisão do dono, 11/12/2026): cada conta vai até o teto; a próxima conta assume
+    limite_7d = TETO
     if trocavel:
-        limite_5h = 100
+        limite_5h = TETO
     if usado5 is not None and usado5 >= limite_5h:
         return f"janela de 5 h em {usado5:.0f}%{aviso}"
     if usado7 is not None and usado7 >= limite_7d:
@@ -107,7 +113,7 @@ def _motivo_fora(cota, limite_5h, folga_min, trocaveis=None):
 def avaliar_candidato(cand, estado, cfg, evitar=None):
     """Escolhe a conta apta com menor uso em 5 h e na semana, com preferência por outra conta se pedida."""
     ia = NOME_COTA[cand["ia"]]
-    limite = cand.get("limite_5h", cfg.get("limite_5h", 80))
+    limite = cand.get("limite_5h", cfg.get("limite_5h", LIMITE_5H_PADRAO))
     folga = cand.get("folga_minima", cfg.get("folga_minima", -25))
     trocaveis = contas_trocaveis(cfg)
     linhas = [c for c in estado if c["ia"] == ia]
@@ -133,7 +139,7 @@ def contas_aptas(cand, estado, cfg):
     linhas = [c for c in estado if c["ia"] == "codex" and c.get("conta")]
     if NOME_COTA[cand["ia"]] != "codex" or len(linhas) < 2:
         return []
-    limite = cand.get("limite_5h", cfg.get("limite_5h", 80))
+    limite = cand.get("limite_5h", cfg.get("limite_5h", LIMITE_5H_PADRAO))
     folga = cand.get("folga_minima", cfg.get("folga_minima", -25))
     trocaveis = contas_trocaveis(cfg)
     ordem = sorted(linhas, key=lambda c: (c["usado_5h"] if c.get("usado_5h") is not None else float("inf"),
