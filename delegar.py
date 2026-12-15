@@ -390,7 +390,10 @@ def fora_da_pasta(texto, pasta, ignorar):
             for citado in CAMINHO_CITADO.finditer(trecho):
                 caminho = (citado["citado"] or citado["solto"]).rstrip(".,;:!?)]}")
                 alvo = _normalizar_caminho(caminho, pasta)
-                if alvo.is_relative_to(workspace) and not any(alvo.is_relative_to(p) for p in ignorados):
+                # import relativo ("../../core/x") resolve contra a pasta do arquivo, não a raiz: só conta o que existe
+                # no disco e não é uma pasta acima da de trabalho (falso positivo medido em 15/12/2026)
+                if (alvo.is_relative_to(workspace) and not any(alvo.is_relative_to(p) for p in ignorados)
+                        and not pasta.is_relative_to(alvo) and Path(str(alvo)).exists()):
                     encontrados.setdefault(alvo, str(alvo))
     return sorted(encontrados.values())
 

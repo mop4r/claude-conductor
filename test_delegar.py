@@ -392,6 +392,8 @@ class Delegar(unittest.TestCase):
         estado = [{**cota("codex", 10, 20, 5), "conta": "codex"},
                   {**cota("codex", 20, 20, 5), "conta": "codex-2"}]
         log = json.dumps({"item": {"type": "command_execution", "command": "Get-Content ..\\vizinho\\A.java"}})
+        (self.pasta.parent / "vizinho").mkdir(exist_ok=True)
+        (self.pasta.parent / "vizinho" / "A.java").write_text("x", encoding="utf-8")
         with patch.object(Path, "home", return_value=self.pasta.parent.parent):
             res, _ = self.rodar([(None, 1, log + "\n" + SEM_CREDITOS), (None, 0, resposta_ok())], estado=estado)
         caminho = str(self.pasta.parent / "vizinho" / "A.java")
@@ -462,20 +464,29 @@ class Delegar(unittest.TestCase):
 
 class ForaDaPasta(unittest.TestCase):
     def test_filtra_normaliza_e_ordena_caminhos_de_jsonl_e_texto(self):
-        raiz = r"C:\Users\x"
-        base = raiz + r"\workspace\repos\p"
-        log = json.dumps({"type": "item.completed", "item": {"type": "command_execution",
-                          "command": r"Get-Content C:\Users\x\workspace\repos\p\p-v6\A.java"}})
-        saida = "\n".join((log, r"Get-Content ..\p-v6\B.java,",
-                           r"Get-Content C:\Users\x\workspace\repos\p\projeto\dentro.java",
-                           r"Get-Content C:\Users\x\workspace\repos\p\ignorar\fora.java",
-                           r"Get-Content C:\Windows\x",
-                           "Get-Content `/c/Users/x/workspace/repos/p/p-v6/A.java`",
-                           'Get-Content "C:/Users/x/workspace/repos/p/p-v6/com espaço.java".'))
-        with patch.object(Path, "home", return_value=delegar.PureWindowsPath(raiz)):
-            caminhos = delegar.fora_da_pasta(saida, base + r"\projeto", [base + r"\ignorar"])
-        self.assertEqual(caminhos, [base + r"\p-v6\A.java", base + r"\p-v6\B.java",
-                                    base + r"\p-v6\com espaço.java"])
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = str(Path(tmp).resolve())
+            base = raiz + r"\workspace\repos\p"
+            for arq in (r"p-v6\A.java", r"p-v6\B.java", r"p-v6\com espaço.java", r"projeto\dentro.java",
+                        r"ignorar\fora.java"):
+                (Path(base) / arq).parent.mkdir(parents=True, exist_ok=True)
+                (Path(base) / arq).write_text("x", encoding="utf-8")
+            msys = "/" + raiz[0].lower() + raiz[2:].replace("\\", "/")
+            log = json.dumps({"type": "item.completed", "item": {"type": "command_execution",
+                              "command": "Get-Content " + base + r"\p-v6\A.java"}})
+            saida = "\n".join((log, r"Get-Content ..\p-v6\B.java,",
+                               "Get-Content " + base + r"\projeto\dentro.java",
+                               "Get-Content " + base + r"\ignorar\fora.java",
+                               r"Get-Content C:\Windows\x",
+                               "Get-Content `" + msys + "/workspace/repos/p/p-v6/A.java`",
+                               'Get-Content "' + base.replace("\\", "/") + '/p-v6/com espaço.java".',
+                               # import relativo de um arquivo de dentro (resolve contra a pasta do arquivo): não acusa
+                               "import { x } from '../../core/auth/session-store';",
+                               # a própria pasta acima da de trabalho também não
+                               "cd ..\\"))
+            with patch.object(Path, "home", return_value=Path(raiz)):
+                caminhos = delegar.fora_da_pasta(saida, base + r"\projeto", [base + r"\ignorar"])
+        self.assertEqual(sorted(Path(c).name for c in caminhos), ["A.java", "B.java", "com espaço.java"])
 
 
 class Pasta(unittest.TestCase):
