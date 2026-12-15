@@ -90,8 +90,8 @@ def texto_do_registro(registro, ia):
 
 # o mesmo formato que o gancho das rodadas (qualidade-ao-codar/rodadas_lembrete.py) reconhece como achado
 ACHADO = re.compile(
-    r"(?:^|\n)\s*(?:#+\s*)?[-*]?\s*(?:\*\*)?\s*(?:\d+[.)]\s*)?(?:\*\*|\[)?\s*(?:(?:gravidade|severidade)\s*[:=]?\s*)?"
-    r"(bloqueia|alta|m[eé]dia)\b\s*(?:\*\*|\])?\s*[·:\-–—,(.]"
+    r"(?:^|\n)\s*(?:\|\s*)?(?:#+\s*)?[-*]?\s*(?:\*\*)?\s*(?:\d+[.)]\s*)?(?:\*\*|\[)?\s*(?:(?:gravidade|severidade)\s*[:=]?\s*)?"
+    r"(bloqueia|alta|m[eé]dia)\b\s*(?:\*\*|\])?\s*[·:\-–—,(.|]"
     r"|\b(?:gravidade|severidade)\s*[:=]?\s*[*`]*\s*(bloqueia|alta|m[eé]dia)\b"
     r"|\[(bloqueia|alta|m[eé]dia)\]", re.I)
 
