@@ -97,6 +97,55 @@ Decisions:
 4. Sonnet and Opus through Antigravity are an emergency reserve only: the pool there lasts about a dozen tasks a week.
 5. Higher effort still does not buy quality (Haiku high/medium below low), so low stays the default.
 
+### Overnight round: repeats, more writers, every reviewer on the same real change (14 Dec 2026)
+
+**Repeat runs (noise).** Codex Sol low and Claude Haiku low ran the 6 hard tasks a second time, same blind Opus
+review: Sol 8.2 → 7.4 (5/6 → 2/6), Haiku 8.0 → 7.7 (4/6 → 3/6). Averages: Sol 7.8 (7/12), Haiku 7.85 (7/12). The
+same arm moves up to 0.8 between runs, so **differences under ~0.8 on 6 tasks are noise**; Sol and Haiku are tied.
+
+**More writers (hard tasks, one run each):**
+
+| Arm | Score | Approved | s/task | 5-h window/task |
+|---|---|---|---|---|
+| Codex gpt-6.3-astra low | 7.6 | 3/6 | 96 | 1.2 pt |
+| Gemini hydrogen medium | 7.3 | 3/6 | 75 | 1.2 pt |
+
+Neither beats Sol low or Haiku low; hydrogen medium equals hydrogen low (7.2) at more quota. Easy tasks: Grok 4.7
+`low-fast` 8.2 (2/4, 82 s) against Grok 4.7 low 8.2 (3/4, 136 s): same score, faster.
+
+**Java on a real codebase** (two small tasks cut from real commits, hidden tests written beforehand): Haiku low and Sol
+low both passed every hidden test (11/11 and 6/6). Haiku took 69 s and 74 s, Sol 159 s and 319 s. An external
+reviewer found nothing above low in three of the four deliveries and one medium in Haiku's.
+
+**Every reviewer on the same real change** (the first version of the 1 400-line feature above; yardstick: the first
+debate round's consolidated list, 4 high and 9 medium defects, all confirmed and later fixed):
+
+| Reviewer | High found | Medium found | Extra findings (unchecked) | Time | Cost |
+|---|---|---|---|---|---|
+| Codex gpt-6.3-astra medium | 4/4 | 5/9 | 6 | 181 s | Codex quota |
+| Codex gpt-6.2-sol medium | 4/4 | 4/9 | 1 | 251 s | Codex quota |
+| Codex gpt-6.3-astra low | 4/4 | 1/9 | 3 | 98 s | Codex quota |
+| Gemini hydrogen high | 1/4 (as medium) | 3/9 | 2 | 375 s | Gemini quota |
+| Gemini hydrogen medium | 0/4 | 1/9 (as low) | 1 | 202 s | Gemini quota |
+| Claude Opus (headless) | 0/4 (1 seen, rated low) | 1/9 | 2 | 383 s | US$ 3.69 |
+| Claude Fable | 2/4 (rated low) | – | – | – | US$ 3.33 |
+| Claude Sonnet | 3 in total | | | | US$ 1.60 |
+| Claude Haiku | 2 in total | | | | US$ 0.49 |
+| Gemini carbon medium | no answer in the 15-min deadline | | | 900 s | Gemini quota (the most expensive model) |
+
+Opus also wrote that the role filter "works", which was one of the four high defects. **Judging is a different
+skill:** asked to sort 11 findings into "fix now" or not, Opus got 4/4 right, Fable 3/4, Sonnet 3/4.
+
+Decisions (proposed, waiting for the owner):
+1. Writing code: no change. Haiku low and Sol low stay in the same group; hydrogen stays at low; Astra low adds
+   nothing as a writer.
+2. Review: no change to the `revisao` route (Astra medium, then Sol medium, then hydrogen high), now with data.
+3. Ladder: the `media` rung goes to Astra low (all high defects in 98 s, no Claude quota) instead of Opus; Opus keeps
+   judging the findings and the final word.
+4. Debate: Carbon leaves (no answer in time, heavy quota); the debate becomes Astra medium + Sol medium, with
+   hydrogen high as a third voice when Gemini has headroom.
+5. Simple tasks: Grok `low-fast` instead of Grok low (same score, 40% faster).
+
 ## Conclusions
 1. **More effort did not buy quality on these tasks.** Sol low = medium = high (7.8–8.0) at half the 5-hour window of
    high; Terra scores 7.3 at low, high and xhigh; on Gemini, hydrogen low (7.2) beat medium (6.3) and high (5.7). Higher
