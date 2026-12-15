@@ -1,5 +1,6 @@
 import io
 import json
+import time
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,9 @@ def evento(texto):
 
 class Painel(unittest.TestCase):
     def setUp(self):
+        escalonar = painel.ESCALONAR_S
+        painel.ESCALONAR_S = 0
+        self.addCleanup(setattr, painel, "ESCALONAR_S", escalonar)
         tmp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
         self.addCleanup(tmp.cleanup)
         self.raiz = Path(tmp.name)
@@ -78,7 +82,9 @@ class Painel(unittest.TestCase):
             if situacao != "sem_ia":
                 registro = self.raiz / f"{modelo}-{esforco}"
                 registro.mkdir()
-                resposta = f"Revisão completa de {modelo}/{esforco} 🧪\n"
+                resposta = f"Revisão completa de {modelo}/{esforco} 🧪\nCONCLUSAO: limpo\n"
+                if situacao == "sem_conclusao":
+                    situacao, resposta = "ok", "Não consegui ler o pedido. Cole o conteúdo aqui.\n"
                 if esforco == "medium":
                     (registro / "resposta.md").write_text(resposta, encoding="utf-8")
                     (registro / f"saida-{ia}.txt").write_text(evento("resposta bruta"), encoding="utf-8")
@@ -122,7 +128,7 @@ class Painel(unittest.TestCase):
         self.assertEqual(len({chamada[3] for chamada in self.chamadas}), 3)
         todos = Path(resultado["todos"]).read_text(encoding="utf-8")
         for r in revisores:
-            resposta = f"Revisão completa de {r['modelo']}/{r['esforco']} 🧪\n"
+            resposta = f"Revisão completa de {r['modelo']}/{r['esforco']} 🧪\nCONCLUSAO: limpo\n"
             relatorio = Path(r["arquivo"]).read_text(encoding="utf-8")
             self.assertTrue(relatorio.startswith("status=ok segundos=3 registro="))
             self.assertTrue(relatorio.endswith(resposta))
@@ -188,6 +194,25 @@ class Painel(unittest.TestCase):
         self.assertIn("status=sem_ia", todos)
         self.assertEqual(todos.count("Revisão completa"), 2)
         self.conferir_limpeza()
+
+    def test_revisor_sem_conclusao_falha_e_rodada_nao_sai_limpa(self):
+        # 15/12/2026: os três revisores não abriram o terminal, pediram o pedido colado e o painel disse "limpo"
+        codigo, stdout = self.rodar(status={("gpt-6.2-sol", "low"): "sem_conclusao"})
+        linhas = stdout.strip().splitlines()
+        resultado = json.loads(linhas[-1])
+        self.assertEqual(resultado["status"], "parcial")
+        self.assertEqual([r["status"] for r in resultado["revisores"]], ["ok", "ok", "falhou"])
+        self.assertIn("INCOMPLETA: 2 de 3", linhas[-2])
+        self.assertNotIn("nada acima de baixa", linhas[-2])
+        self.assertIn("sem a linha CONCLUSAO", Path(resultado["todos"]).read_text(encoding="utf-8"))
+        self.conferir_limpeza()
+
+    def test_revisores_partem_escalonados(self):
+        painel.ESCALONAR_S = 0.4
+        inicio = time.monotonic()
+        codigo, _ = self.rodar()
+        self.assertEqual(codigo, 0)
+        self.assertGreaterEqual(time.monotonic() - inicio, 0.8)
 
     def test_nenhuma_resposta_sai_com_codigo_1_e_registra_os_status(self):
         codigo, stdout = self.rodar(status={("gpt-6.3-astra", "medium"): "sem_ia",
