@@ -127,6 +127,30 @@ def delegacao(rodar, copia, pedido, revisor, prazo):
     return resultado
 
 
+def remover_copia(pasta, copia, tentativas=3, espera=5):
+    """Remove a cópia; no Windows o revisor que acabou de sair ainda segura a pasta por alguns segundos (16/12/2026)."""
+    erro = None
+    for n in range(tentativas):
+        try:
+            # dois --force: o "worktree add" interrompido deixa a cópia travada (locked)
+            git(pasta, "worktree", "remove", "--force", "--force", str(copia), prazo=PRAZO_COPIA)
+            return True
+        except (OSError, subprocess.SubprocessError) as e:
+            erro = e
+            if n + 1 < tentativas:
+                time.sleep(espera)
+    # o git às vezes esvazia a pasta e falha só no rmdir final
+    try:
+        if copia.is_dir() and not any(copia.iterdir()):
+            copia.rmdir()
+            git(pasta, "worktree", "prune")
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    print(f"Falha ao remover a worktree {copia}: {erro}", file=sys.stderr)
+    return False
+
+
 def revisar(revisor, *, pasta, head, ident, pedido, prazo, rodar, atraso=0):
     if atraso:
         time.sleep(atraso)
@@ -156,11 +180,7 @@ def revisar(revisor, *, pasta, head, ident, pedido, prazo, rodar, atraso=0):
         resultado.update(status="falhou", motivo=str(erro))
     finally:
         if criada or (tentou_criar and copia.exists()):
-            try:
-                # dois --force: o "worktree add" interrompido deixa a cópia travada (locked)
-                git(pasta, "worktree", "remove", "--force", "--force", str(copia), prazo=PRAZO_COPIA)
-            except (OSError, subprocess.SubprocessError) as erro:
-                print(f"Falha ao remover a worktree {copia}: {erro}", file=sys.stderr)
+            remover_copia(pasta, copia)
     segundos = resultado.get("segundos")
     if segundos is None:
         segundos = round(time.monotonic() - t0, 2)
