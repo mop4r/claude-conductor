@@ -145,8 +145,8 @@ def remover_copia(pasta, copia, tentativas=3, espera=5):
             copia.rmdir()
             git(pasta, "worktree", "prune")
             return True
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as e:
+        erro = e
     print(f"Falha ao remover a worktree {copia}: {erro}", file=sys.stderr)
     return False
 
